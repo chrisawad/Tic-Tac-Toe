@@ -20,7 +20,10 @@ type Board = (Mark | null)[];
 
 export interface Round {
   round: number;
+  /** Occupied squares in placement order, oldest first. */
   moves: number[];
+  /** Number of discarded marks in Vanish Mode. Classic rounds omit this field. */
+  vanished?: number;
   playedScores: Score;
 }
 export interface Match extends Round {
@@ -50,8 +53,12 @@ export function isPlayer(value: unknown): value is Player {
     && typeof color === 'string' && Object.hasOwn(palette, color);
 }
 
-export function createMatch(players: [Player, Player]): Match {
-  return { players, round: 1, moves: [], playedScores: [0, 0, 0] };
+export function createRound(vanish = false): Round {
+  return { round: 1, moves: [], playedScores: [0, 0, 0], ...(vanish && { vanished: 0 }) };
+}
+
+export function createMatch(players: [Player, Player], vanish = false): Match {
+  return { players, ...createRound(vanish) };
 }
 
 export function markFor(match: Round, index: PlayerIndex): Mark {
@@ -62,13 +69,21 @@ export function playerFor(match: Round, mark: Mark): PlayerIndex {
   return markFor(match, 0) === mark ? 0 : 1;
 }
 
+export function moveCount(match: Round): number {
+  return (match.vanished ?? 0) + match.moves.length;
+}
+
+export function vanishingCell(match: Round): number | undefined {
+  if (match.vanished !== undefined && match.moves.length === 6) return match.moves[0];
+}
+
 export function turn(match: Round): Mark {
-  return match.moves.length % 2 === 0 ? 'X' : 'O';
+  return moveCount(match) % 2 === 0 ? 'X' : 'O';
 }
 
 export function boardFor(match: Round): Board {
   const board: Board = Array(9).fill(null);
-  match.moves.forEach((cell, i) => { board[cell] = i % 2 === 0 ? 'X' : 'O'; });
+  match.moves.forEach((cell, i) => { board[cell] = (i + (match.vanished ?? 0)) % 2 === 0 ? 'X' : 'O'; });
   return board;
 }
 
@@ -81,10 +96,17 @@ export function resultFor(board: readonly (Mark | null)[]): Result | null {
   return board.every(Boolean) ? { mark: null } : null;
 }
 
+function place<T extends Round>(match: T, index: number): T {
+  if (vanishingCell(match) !== undefined) {
+    return { ...match, moves: [...match.moves.slice(1), index], vanished: match.vanished! + 1 };
+  }
+  return { ...match, moves: [...match.moves, index] };
+}
+
 export function move<T extends Round>(match: T, index: number, actor: PlayerIndex): T | null {
   if (!Number.isInteger(index) || index < 0 || index > 8 || match.moves.includes(index)
     || actor !== playerFor(match, turn(match)) || resultFor(boardFor(match))) return null;
-  return { ...match, moves: [...match.moves, index] };
+  return place(match, index);
 }
 
 export function scoresFor(match: Round): Score {
@@ -96,7 +118,7 @@ export function scoresFor(match: Round): Score {
 
 export function nextRound<T extends Round>(match: T): T {
   if (!resultFor(boardFor(match))) return match;
-  return { ...match, round: match.round + 1, moves: [], playedScores: scoresFor(match) };
+  return { ...match, ...createRound(match.vanished !== undefined), round: match.round + 1, playedScores: scoresFor(match) };
 }
 
 export function isRound(value: unknown): value is Round {
@@ -107,6 +129,15 @@ export function isRound(value: unknown): value is Round {
     || !Array.isArray(saved.playedScores) || saved.playedScores.length !== 3
     || !saved.playedScores.every(score => Number.isSafeInteger(score) && score >= 0)
     || saved.playedScores.reduce((sum, score) => sum + score, 0) !== saved.round - 1) return false;
+  if (saved.vanished !== undefined) {
+    if (!Number.isSafeInteger(saved.vanished) || saved.vanished < 0 || !Number.isSafeInteger(moveCount(saved))
+      || saved.moves.length > 6 || (saved.vanished > 0 && saved.moves.length !== 6)
+      || new Set(saved.moves).size !== saved.moves.length
+      || !saved.moves.every(cell => Number.isInteger(cell) && cell >= 0 && cell < 9)) return false;
+    // The side about to play cannot already have won on its previous turn.
+    const board = boardFor(saved);
+    return !lines.some(line => line.every(cell => board[cell] === turn(saved)));
+  }
   let round: Round = { ...saved, moves: [] };
   for (const cell of saved.moves) {
     const next = move(round, cell, playerFor(round, turn(round)));
@@ -127,47 +158,32 @@ function freeCells(board: Board) {
   return board.flatMap((mark, index) => mark ? [] : [index]);
 }
 
-function other(mark: Mark): Mark {
-  return mark === 'X' ? 'O' : 'X';
-}
-
-function rate(board: Board, active: Mark, ai: Mark, depth: number): number {
+// Score from the next player's perspective. Vanish boards can repeat indefinitely.
+function rate(match: Round, depth: number, alpha: number, beta: number): number {
+  const board = boardFor(match);
   const result = resultFor(board);
-  if (result) return result.mark === ai ? 10 - depth : result.mark ? depth - 10 : 0;
-  const scores = freeCells(board).map(cell => {
-    board[cell] = active;
-    const score = rate(board, other(active), ai, depth + 1);
-    board[cell] = null;
-    return score;
-  });
-  return active === ai ? Math.max(...scores) : Math.min(...scores);
-}
-
-function winningCell(board: Board, cells: number[], mark: Mark) {
-  return cells.find(cell => {
-    board[cell] = mark;
-    const wins = resultFor(board)?.mark === mark;
-    board[cell] = null;
-    return wins;
-  });
+  if (result?.mark) return -(depth + 1);
+  if (result || depth === 0) return 0;
+  let best = -Infinity;
+  for (const cell of freeCells(board)) {
+    best = Math.max(best, -rate(place(match, cell), depth - 1, -beta, -alpha));
+    if (best >= beta) break;
+    alpha = Math.max(alpha, best);
+  }
+  return best;
 }
 
 export function aiMove(match: Match, difficulty: Difficulty, random = Math.random): number | undefined {
   const board = boardFor(match);
   if (resultFor(board)) return;
   const cells = freeCells(board);
-  const ai = turn(match);
   const choose = (options: number[]) => options[Math.floor(random() * options.length)];
   if (difficulty === 'easy') return choose(cells);
-  const immediate = winningCell(board, cells, ai);
-  if (immediate !== undefined) return immediate;
-  if (difficulty === 'medium') return winningCell(board, cells, other(ai)) ?? choose(cells);
+  const depth = difficulty === 'medium' ? 2 : match.vanished === undefined ? cells.length : 8;
   let best = -Infinity;
   let choices: number[] = [];
   for (const cell of cells) {
-    board[cell] = ai;
-    const score = rate(board, other(ai), ai, 1);
-    board[cell] = null;
+    const score = -rate(place(match, cell), depth - 1, -Infinity, Infinity);
     if (score > best) { best = score; choices = []; }
     if (score === best) choices.push(cell);
   }

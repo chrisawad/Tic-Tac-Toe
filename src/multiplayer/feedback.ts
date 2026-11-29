@@ -15,6 +15,7 @@ export function createRoomFeedback(codeLength: number) {
     missing: "Room not found. Check the code with your friend and ask them to keep the room open or send a new invite.",
     full: "This room already has two players. Ask your friend to create a new room, or find a public game.",
     closed: "This room has closed. Ask your friend for a new invite.",
+    update: "Update the game to play with this room’s rules, then open the invite again.",
     publicGone: "That public match is no longer available. Select Find public game to search again.",
     direct: "Couldn’t connect the two devices. Keep both games open and try again. If it keeps happening, try a different network.",
     publicStopped: "Public search stopped. Share this room’s code with a friend, or leave the room and search again.",

@@ -58,7 +58,42 @@ svg.lucide { display: block; width: 1.1em; height: 1.1em; flex: none; }
 .brand-icon .mark { width: 12px; --stroke: 2px; }
 .brand-icon .x { color: #c7b5ff; }
 .brand-icon .o { color: #79f2cb; }
-.toolbar { gap: 8px; }
+.toolbar {
+  --actions: 3;
+  --action-gap: 8px;
+  container: game-actions / inline-size;
+  flex: 1;
+  min-width: calc(var(--actions) * 44px + (var(--actions) - 1) * var(--action-gap));
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: var(--action-gap);
+}
+.toolbar:has(.install-button:not([hidden])) { --actions: 4; }
+.toolbar:has(#install-button:not([hidden])):has(#update-button:not([hidden])) { --actions: 5; }
+.toolbar .button { flex: none; min-width: 44px; white-space: nowrap; }
+.toolbar .share-button {
+  container: share-action / inline-size;
+  flex: 0 1 5.5em;
+  padding-inline: 0;
+}
+@container share-action (width < 4.45em) {
+  .share-button span { display: none; }
+}
+.brand { flex: none; }
+.toolbar .utility-button { padding-inline: 10px; }
+@container game-actions (max-width: 21rem) {
+  .utility-button span { display: none; }
+}
+@container game-actions (max-width: 26rem) {
+  .toolbar .install-button { width: 44px; padding-inline: 0; }
+  .install-button span { display: none; }
+}
+@container game-actions (max-width: 27rem) {
+  .toolbar:has(.install-button:not([hidden])) .utility-button span { display: none; }
+}
+@container game-actions (max-width: 35rem) {
+  .toolbar:has(#install-button:not([hidden])):has(#update-button:not([hidden])) .utility-button span { display: none; }
+}
 .button {
   min-height: 44px;
   padding: .62rem 1rem;
@@ -164,7 +199,7 @@ svg.lucide { display: block; width: 1.1em; height: 1.1em; flex: none; }
 .sparkle-one { right: 7%; top: 21%; color: #d8c8ff; transform: rotate(12deg); }
 .sparkle-two { left: 7%; bottom: 21%; width: 18px; color: #82f3cc; }
 .sparkle-three { right: 9%; bottom: 21%; width: 10px; color: #ffd28e; }
-.mode-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
+.mode-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
 .mode-heading h2 { font-family: var(--display); font-size: clamp(1.45rem, 3vw, 1.85rem); font-weight: 770; letter-spacing: -.035em; }
 .mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .mode-card {
@@ -251,6 +286,34 @@ svg.lucide { display: block; width: 1.1em; height: 1.1em; flex: none; }
 .difficulty-grid input:checked + span { border-color: #af92fa; color: #f3eaff; background: #504174; }
 .small-copy { color: var(--muted); font-size: .94rem; line-height: 1.42; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.variant-choice {
+  container: game-settings / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-top: 16px;
+}
+.variant-choice .profile-heading { margin: 0; }
+.mode-field { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 16px;
+  font-weight: 650;
+}
+:is(.mode-field, .settings-fields) select {
+  min-height: 44px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--text);
+  background-color: #211d31;
+  border: 1px solid #645879;
+  border-radius: 10px;
+}
 .setup-actions .primary { min-width: 165px; }
 .setup-screen:has(.online-form) { max-width: 540px; }
 .online-form .setup-grid { grid-template-columns: minmax(0, 1fr); }
@@ -358,6 +421,8 @@ body:has(.game-screen:not([hidden])) {
 .cell .mark { width: 90%; --stroke: clamp(5px, 2.65cqmin, 16px); color: var(--player); filter: drop-shadow(0 0 11px color-mix(in srgb, var(--player) 48%, transparent)); }
 .cell .mark.o { width: 68%; }
 .cell:focus-visible { outline-offset: -5px; z-index: 1; }
+.cell.expiring { border-style: dashed; }
+.cell.expiring .mark { opacity: .52; }
 .cell:not([aria-disabled="true"]):hover { border-color: #ae98df; background: #3b2e51; }
 .cell.last .mark { animation: place .23s cubic-bezier(.2, .9, .4, 1.3) both; }
 .cell.winning { background: color-mix(in srgb, var(--player) 20%, #211a31); border-color: color-mix(in srgb, var(--player) 72%, #211a31); }
@@ -458,21 +523,10 @@ dialog form { margin-top: 23px; }
   .topbar-inner { min-height: 66px; }
   .brand { font-size: 1.07rem; gap: 7px; }
   .brand-icon { width: 35px; height: 34px; padding: 4px; }
-  .toolbar { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .toolbar { --action-gap: 6px; }
   .share-button, .install-button { padding-inline: 10px; font-size: .86rem; }
-  .share-button { flex: none; gap: 5px; }
+  .share-button { gap: 5px; }
   .topbar-inner:has(#update-button:not([hidden])) .brand > :last-child { display: none; }
-  .toolbar:has(#update-button:not([hidden])) .install-button {
-    width: 44px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
-  .toolbar:has(#update-button:not([hidden])) .install-button svg {
-    display: block;
-    width: 18px;
-    height: 18px;
-  }
   .hero { min-height: 243px; grid-template-columns: 1fr .9fr; }
   .hero h1 { font-size: clamp(3.15rem, 10.7vw, 4.9rem); }
   .hero-copy { margin-top: 0; }
@@ -538,8 +592,10 @@ dialog form { margin-top: 23px; }
 
 @media (max-width: 370px) {
   .shell { width: calc(100% - 26px); }
-  .toolbar { gap: 5px; }
-  .install-button svg { display: none; }
+  .topbar-inner { width: calc(100% - 8px); gap: 4px; }
+  .brand { min-width: 44px; }
+  .brand > :last-child { display: none; }
+  .toolbar { --action-gap: 2px; }
   .swatches { gap: 0; }
   .swatch { width: 35px; }
 }
@@ -601,17 +657,19 @@ dialog form { margin-top: 23px; }
   .setup-actions { margin-top: 9px; }
   .online-form { align-items: start; align-content: start; }
   .online-form .setup-grid { grid-area: 1 / 2 / span 3; }
+  .online-form .variant-choice { grid-column: 1; margin: 0; }
+  .variant-choice { margin-top: 10px; }
   .online-form #room-choice, .online-form .setup-actions, .online-form .form-error { grid-column: 1; margin: 0; }
   .online-form .form-error:not(:empty) { grid-area: 1 / 1 / auto / -1; }
   .online-form:has(.form-error:not(:empty)) .setup-grid { grid-row: 2 / span 3; }
   .lobby { padding: 12px; margin-top: 4px; }
   .lobby:has(#invite:not([hidden])) .lobby-icon { display: none; }
   #invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 6px; }
-  #room-qr { grid-area: 1 / 2 / span 3; width: clamp(110px, 39dvh, 176px); margin: 0 8px; }
+  #room-qr { grid-area: 1 / 2 / span 3; max-width: clamp(110px, 39dvh, 176px); max-height: clamp(110px, 39dvh, 176px); margin: 0 8px; }
   #invite-link { grid-column: 1 / -1; }
 
   body:has(.game-screen:not([hidden])) {
-    grid-template: "toolbar board" auto "nav board" auto "info board" minmax(0, 1fr) / minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template: "toolbar board" auto "nav board" auto "info board" minmax(0, 1fr) / minmax(min-content, .85fr) minmax(0, 1.15fr);
     column-gap: clamp(12px, 2.5vw, 28px);
     padding-block: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom));
     padding-left: max(14px, env(safe-area-inset-left), (100vw - 1080px) / 2);
@@ -619,11 +677,10 @@ dialog form { margin-top: 23px; }
   }
   body:has(.game-screen:not([hidden])) .topbar { grid-area: toolbar; background: transparent; }
   body:has(.game-screen:not([hidden])) .topbar-inner { padding-block: 0; gap: 4px; }
-  body:has(.game-screen:not([hidden])) .toolbar { gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
-  body:has(.game-screen:not([hidden])) .toolbar .install-button { width: 44px; padding: 0; font-size: 0; gap: 0; }
-  body:has(.game-screen:not([hidden])) .toolbar .install-button svg { width: 18px; height: 18px; }
+  body:has(.game-screen:not([hidden])) .brand > :last-child { display: none; }
+  body:has(.game-screen:not([hidden])) .toolbar { --action-gap: 3px; }
   main:has(.game-screen:not([hidden])), .game-screen:not([hidden]), .game-layout { display: contents; }
-  .game-heading { grid-area: nav; align-items: center; }
+  .game-heading { grid-area: nav; align-items: center; min-width: 0; }
   .game-info { grid-area: info; align-self: safe center; }
   .board-space { grid-area: board; }
   .turn-status { margin: 4px 0 9px; }
@@ -637,7 +694,6 @@ dialog form { margin-top: 23px; }
 }
 
 @media (orientation: landscape) and (min-width: 480px) and (max-width: 740px) and (max-height: 540px) {
-  body:has(.game-screen:not([hidden])) .brand > :last-child { display: none; }
   /* The game’s All modes or Leave room control also provides navigation here. */
   body:has(.game-screen:not([hidden])) .topbar-inner:has(#install-button:not([hidden])) .brand { display: none; }
 }
@@ -645,14 +701,15 @@ dialog form { margin-top: 23px; }
 @media (orientation: landscape) and (min-width: 480px) and (max-width: 960px) and (max-height: 450px) {
   body:has(:is(#setup, #room):not([hidden])) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(min-content, max-content) minmax(min-content, 1fr);
     align-content: start;
     align-items: center;
-    column-gap: 12px;
+    column-gap: 8px;
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
   body:has(:is(#setup, #room):not([hidden])) .topbar { grid-area: 1 / 3; border: 0; background: transparent; }
   body:has(:is(#setup, #room):not([hidden])) .brand { display: none; }
+  body:has(:is(#setup, #room):not([hidden])) .toolbar { --action-gap: 3px; }
   main:has(:is(#setup, #room):not([hidden])), :is(#setup, #room):not([hidden]) { display: contents; }
   :is(#setup, #room) .back-button { grid-area: 1 / 1; }
   :is(#setup, #room) .screen-title { grid-area: 1 / 2; }
@@ -663,7 +720,35 @@ dialog form { margin-top: 23px; }
 }
 
 @media (orientation: landscape) and (min-width: 480px) and (max-height: 375px) {
+  .turn-status { margin: 0 0 4px; }
+  .score-panel { margin-top: 4px; }
+  .score-grid > div { display: flex; justify-content: center; align-items: baseline; gap: 3px; }
+  .score-grid dd { margin: 0; }
   #setup .screen-intro { display: none; }
+}
+
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 450px) {
+  #setup-form:not(.online-form) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: center;
+  }
+  #setup-form:not(.online-form) :is(.setup-grid, .form-error) { grid-column: 1 / -1; }
+  .variant-choice { margin: 0; padding: 4px 8px; gap: 4px; }
+  .variant-choice .profile-heading strong { font-size: 1rem; }
+  @container game-settings (max-width: 22rem) {
+    .mode-field label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @container game-settings (max-width: 16rem) {
+    .profile-icon { display: none; }
+  }
   #setup-form:not(.online-form) .profile:has(.name-input) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -678,7 +763,8 @@ dialog form { margin-top: 23px; }
   #setup-form:not(.online-form) .name-input { margin: 0; }
   #setup-form:not(.online-form) .profile-heading > span:last-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
   #setup-form:not(.online-form) .profile-icon { width: 32px; height: 32px; }
-  #setup-form:not(.online-form) .setup-actions { margin-top: 6px; }
+  #setup-form:not(.online-form) .setup-actions { margin: 0; gap: 6px; }
+  #setup-form:not(.online-form) .setup-actions .button { min-width: 0; flex: auto; padding-inline: 8px; }
 }
 
 @media (orientation: landscape) and (min-height: 541px) and (max-width: 1200px) {

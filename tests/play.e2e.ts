@@ -22,6 +22,64 @@ async function startLocal(page: Page, firstPlayer = 'Emu') {
   await page.getByRole('button', { name: 'Start battle' }).click();
 }
 
+test('game settings card and browser Back across mode creation and play', async ({ page }) => {
+  await page.goto('./icon.svg');
+  const previous = page.url();
+  await visit(page);
+  const card = page.getByRole('region', { name: 'Game settings' });
+  const variant = card.getByRole('combobox', { name: 'Game mode' });
+  for (const type of ['ai', 'local', 'online'] as const) {
+    await mode(page, type).click();
+    await expect(variant.locator('option')).toHaveText(['Standard', 'Vanish']);
+    if (type === 'online') {
+      await page.getByText('Join a friend', { exact: true }).click();
+      await expect(card).toBeHidden();
+      await page.getByText('Public match', { exact: true }).click();
+      await expect(card).toBeVisible();
+    }
+    await page.goBack();
+    await expect(page.locator('#home-title')).toBeFocused();
+    await page.goForward();
+    await expect(variant).toBeVisible();
+    if (type === 'local') {
+      await page.locator('#start-button').click();
+      await square(page, 4).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.goBack();
+      await expect(page.locator('#settings-dialog')).toBeHidden();
+      await expect(square(page, 4)).toHaveAttribute('data-mark', 'X');
+      await page.goBack();
+      await expect(mode(page, type)).toBeVisible();
+      await mode(page, type).click();
+      await page.getByRole('button', { name: 'Resume match' }).click();
+      await expect(square(page, 4)).toHaveAttribute('data-mark', 'X');
+    }
+    await page.getByRole('button', { name: 'All modes' }).click();
+    await expect(mode(page, type)).toBeVisible();
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(previous);
+});
+
+test('Back from a room invitation opens modes and Forward restores the guest code', async ({ page }) => {
+  for (const [link, code] of [['./#room=ABC23', 'ABC23'], ['./?room=DEF45', 'DEF45'], ['./#room=', '']]) {
+    await page.goto(link);
+    await dismissInstall(page);
+    const destination = page.url();
+    await expect(page.locator('#join-code')).toHaveValue(code);
+    await page.goBack();
+    await expect(page.locator('#home')).toBeVisible();
+    expect(page.url()).not.toContain('room=');
+    await page.goForward();
+    await expect(page).toHaveURL(destination);
+    await expect(page.locator('#join-code')).toHaveValue(code);
+    await expect(page.locator('#install-dialog')).toBeHidden();
+    if (!code) await expect(page.locator('#join-error')).toContainText('five-character');
+    await page.getByRole('button', { name: 'All modes' }).click();
+    await expect(page.locator('#home')).toBeVisible();
+  }
+});
+
 test('local win, winning line, celebration, rematch, and saved score', async ({ page }) => {
   const exceptions: string[] = [];
   page.on('pageerror', error => exceptions.push(error.message));
@@ -47,6 +105,93 @@ test('local win, winning line, celebration, rematch, and saved score', async ({ 
   await expect(square(page, 4)).toHaveAttribute('aria-label', 'Square 5, X');
   await expect(page.locator('#score dd')).toHaveText(['1', '0', '0']);
   expect(exceptions).toEqual([]);
+});
+
+test('top bar labels adapt and both dialogs open from home, setup and play', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visit(page);
+  const bar = page.getByRole('banner');
+  const help = bar.getByRole('button', { name: 'How to play' });
+  const settings = bar.getByRole('button', { name: 'Settings' });
+  for (const control of [settings, help]) await expect(control.locator('span')).toBeVisible();
+  for (const screen of ['home', 'setup', 'game']) {
+    if (screen === 'setup') {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await mode(page, 'local').click();
+      await expect(page.getByRole('combobox', { name: 'Game mode', exact: true })).toHaveValue('standard');
+    }
+    if (screen === 'game') {
+      await page.getByRole('button', { name: 'Start battle' }).click();
+      await page.setViewportSize({ width: 568, height: 320 });
+    }
+    for (const [control, title, close] of [[help, 'How to play', 'Got it'], [settings, 'Settings', 'Done']] as const) {
+      if (screen !== 'home') await expect(control.locator('span')).toBeHidden();
+      await expect(control.locator('svg')).toBeInViewport({ ratio: 1 });
+      await control.click();
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
+      await expect(dialog).toBeVisible();
+      if (title === 'Settings') {
+        const select = dialog.getByRole('combobox', { name: 'Default game mode' });
+        await expect(select.locator('option')).toHaveText(['Standard', 'Vanish']);
+        if (screen === 'game') await select.selectOption('vanish');
+      }
+      await dialog.getByRole('button', { name: close, exact: true }).click();
+      await expect(control).toBeFocused();
+    }
+  }
+  await expect(page.locator('#round-counter')).toHaveText('Round 1');
+  await square(page, 0).click();
+  await expect(square(page, 0)).toHaveAttribute('data-mark', 'X');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const control of [settings, help]) await expect(control.locator('span')).toBeVisible();
+});
+
+test('Vanish default, per-game override, and saved local match', async ({ page }) => {
+  await visit(page);
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  const preference = page.getByRole('combobox', { name: 'Default game mode' });
+  const variant = page.getByRole('combobox', { name: 'Game mode', exact: true });
+  await settings.click();
+  await expect(preference).toHaveValue('standard');
+  await preference.selectOption('vanish');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.reload();
+  await dismissInstall(page);
+  await mode(page, 'local').click();
+  await expect(variant.locator('option')).toHaveText(['Standard', 'Vanish']);
+  await expect(variant).toHaveValue('vanish');
+  await variant.selectOption('standard');
+  await page.getByRole('button', { name: 'Start battle' }).click();
+  await expect(page.locator('#round-counter')).toHaveText('Round 1');
+  await page.getByRole('button', { name: 'All modes' }).click();
+  await mode(page, 'local').click();
+  await expect(variant).toHaveValue('vanish');
+  await page.getByRole('button', { name: 'Start battle' }).click();
+  for (const i of [0, 3, 1, 4, 6, 8]) await square(page, i).click();
+  await expect(square(page, 0)).toHaveAccessibleName('Square 1, X, vanishes on this turn');
+  await square(page, 2).click();
+  await expect(square(page, 0)).toHaveAttribute('data-mark', '');
+  await expect(square(page, 3)).toHaveClass(/expiring/);
+  await page.getByRole('button', { name: 'All modes' }).click();
+  await settings.click();
+  await preference.selectOption('standard');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await mode(page, 'local').click();
+  await expect(variant).toHaveValue('standard');
+  await page.getByRole('button', { name: 'Resume match' }).click();
+  await expect(page.locator('#round-counter')).toHaveText('Vanish · Round 1');
+  await square(page, 0).click();
+  await expect(page.getByRole('dialog', { name: 'Player 2 wins!' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rematch', exact: true }).click();
+  await expect(page.locator('#round-counter')).toHaveText('Vanish · Round 2');
+  await expect(page.locator('#score dd')).toHaveText(['0', '0', '1']);
+  await page.getByRole('button', { name: 'All modes' }).click();
+  await mode(page, 'ai').click();
+  await variant.selectOption('vanish');
+  await page.getByText('Hard', { exact: true }).click();
+  await page.getByRole('button', { name: 'Start battle' }).click();
+  await square(page, 0).click();
+  await expect(page.locator('.cell[data-mark="O"]')).toHaveCount(1);
 });
 
 test('every winning line grows from its first square through its last on a stationary board', async ({ page }) => {
@@ -117,10 +262,22 @@ test('draw uses its own dialog and can return to the board', async ({ page }) =>
 
 test('T-3PO replies, sound preference persists, keyboard navigates the board', async ({ page }) => {
   await visit(page);
-  await page.getByRole('button', { name: 'Sound' }).click();
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const sound = dialog.getByRole('combobox', { name: 'Sound', exact: true });
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Sound' })).toHaveCount(0);
+  await settings.click();
+  await expect(sound).toHaveValue('on');
+  await expect(sound.locator('option')).toHaveText(['On', 'Off']);
+  await sound.selectOption('off');
   await page.reload();
   await dismissInstall(page);
-  await expect(page.getByRole('button', { name: 'Sound' })).toHaveAttribute('aria-pressed', 'false');
+  await settings.click();
+  await expect(sound).toHaveValue('off');
+  await sound.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(sound).toHaveValue('on');
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await mode(page, 'ai').click();
   await page.getByRole('radio', { name: 'Hard' }).check({ force: true });
   await expect(page.locator('#difficulty-hint')).toContainText('perfect game');
@@ -408,7 +565,7 @@ test('Share game opens the native sheet with the public link from setup, home, p
   await page.getByRole('button', { name: 'Start battle' }).click();
   await square(page, 0).click();
   await checkShare();
-  // An available update can put all four toolbar actions on screen at once.
+  // An available update can put all toolbar actions on screen at once.
   await page.locator('#update-button').evaluate(button => { (button as HTMLButtonElement).hidden = false; });
   for (const [width, height] of [[1440, 900], [320, 568], [390, 844], [480, 320], [568, 320]]) {
     await page.setViewportSize({ width, height });
@@ -418,15 +575,22 @@ test('Share game opens the native sheet with the public link from setup, home, p
     await expect(icon).toBeInViewport({ ratio: 1 });
     await expect(icon.locator('circle')).toHaveCount(3);
     await expect(icon.locator('line, path')).toHaveCount(2);
-    await expect(label).toBeInViewport({ ratio: 1 });
-    const iconBox = (await icon.boundingBox())!;
-    const labelBox = (await label.boundingBox())!;
-    expect(iconBox.x + iconBox.width).toBeLessThan(labelBox.x);
-    expect(Math.abs(iconBox.y + iconBox.height / 2 - labelBox.y - labelBox.height / 2)).toBeLessThan(1);
+    if (height === 320) {
+      await expect(label).toBeHidden();
+      await checkShare();
+    } else {
+      await expect(label).toBeInViewport({ ratio: 1 });
+      const iconBox = (await icon.boundingBox())!;
+      const labelBox = (await label.boundingBox())!;
+      expect(iconBox.x + iconBox.width).toBeLessThan(labelBox.x);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     const controls = page.locator('.toolbar button:visible');
+    await expect(controls.last()).toHaveAccessibleName('Settings');
+    const row = (await share.boundingBox())!.y;
     for (const control of await controls.all()) {
       await expect(control).toBeInViewport({ ratio: 1 });
+      expect((await control.boundingBox())!.y).toBeCloseTo(row, 0);
       await control.click({ trial: true });
     }
   }

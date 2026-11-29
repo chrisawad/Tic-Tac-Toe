@@ -1,4 +1,4 @@
-import { boardFor, isPlayer, isRound, move, nextRound, palette, resultFor, type Color, type Match, type Player, type PlayerIndex, type Round } from './game';
+import { boardFor, createRound, isPlayer, isRound, move, moveCount, nextRound, palette, resultFor, type Color, type Match, type Player, type PlayerIndex, type Round } from './game';
 import { createAuthoritativeMultiplayer, createRematchRule, createRoomCodes, createRoomFeedback, createRoomPersistence,
   type MatchView, type MultiplayerGame, type RematchRequest } from './multiplayer';
 
@@ -8,23 +8,25 @@ const peerOptions = import.meta.env.VITE_PEER_HOST ? {
   secure: import.meta.env.VITE_PEER_SECURE !== 'false',
 } : undefined;
 export const feedback = createRoomFeedback(codes.length);
-export const roomStore = createRoomPersistence<Player, '3x3'>({
+type RoomRules = '3x3' | 'vanish';
+export const roomStore = createRoomPersistence<Player, RoomRules>({
   namespace: 'chrisawad-tic-tac-toe-v2', codes, isProfile: isPlayer,
-  isSettings: (value): value is '3x3' => value === '3x3',
+  isSettings: (value): value is RoomRules => value === '3x3' || value === 'vanish',
 });
 
-export const { enter, savedRoom } = createAuthoritativeMultiplayer<Player, '3x3', Round, number>({
+export const { enter, savedRoom } = createAuthoritativeMultiplayer<Player, RoomRules, Round, number>({
   store: roomStore,
   peerOptions,
   relayUrl: import.meta.env.VITE_TURN_WORKER_URL,
   queueKey: size => size,
-  settings: () => '3x3',
-  initial: () => ({ round: 1, moves: [], playedScores: [0, 0, 0] }),
+  versionedSettings: ['vanish'],
+  settings: state => state.vanished === undefined ? '3x3' : 'vanish',
+  initial: settings => createRound(settings === 'vanish'),
   advanceRound: nextRound,
   isState: isRound,
   isMove: (value): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 9,
   apply: (state, cell, seat) => move(state, cell, seat === 'Player1' ? 0 : 1) ?? state,
-  revision: state => state.moves.length,
+  revision: moveCount,
   finished: state => Boolean(resultFor(boardFor(state))),
   acceptGuest: (host, guest) => ({ name: guest.name, color: assignGuestColor(host.color, guest.color) }),
 });
@@ -51,7 +53,7 @@ export function roundAction(data: unknown): RoundAction | null {
 }
 
 export function applyRoomMove(match: Match, actor: PlayerIndex, action: Extract<RoundAction, { kind: 'move' }>) {
-  return action.round === match.round && action.ply === match.moves.length ? move(match, action.cell, actor) : null;
+  return action.round === match.round && action.ply === moveCount(match) ? move(match, action.cell, actor) : null;
 }
 
 export const readyForRematch = createRematchRule(nextRound);

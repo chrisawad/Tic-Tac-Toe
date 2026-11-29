@@ -72,7 +72,7 @@ test('QR invite, scores, alternating X, both seats recover offline and leave', a
       for (const id of ['#game-back-label', '#board', '#connection-route', '.share-button span'])
         await expect(g.locator(id)).toBeInViewport({ ratio: 1 });
     }
-    await button(g, 'Leave room').click();
+    await g.goBack();
     await button(g, 'Keep playing').click();
     await cell(h, 0).click();
     await expect(cell(g, 0)).toHaveAttribute('data-mark', 'X');
@@ -158,7 +158,9 @@ test('public waiting room has an invite and exits directly, and simultaneous sea
     const first = await allowed(x).count() ? x : y;
     await cell(first, 0).click();
     for (const page of [x, y]) await expect(cell(page, 0)).toHaveAttribute('data-mark', 'X');
-    await leaveGame(first);
+    await first.goBack();
+    await first.getByRole('dialog').getByRole('button', { name: 'Leave room' }).click();
+    await expect(first.locator('#home')).toBeVisible();
   } finally { await a.close(); await b.close(); }
 });
 
@@ -206,6 +208,81 @@ test('typed private code, full room and original waiting-room invite', async ({ 
     await cell(h, 0).click();
     await expect(cell(g, 0)).toHaveAttribute('data-mark', 'X');
     await leaveGame(g);
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('a private Vanish room keeps the host rules through expiration, guest recovery and rematch', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop');
+  test.setTimeout(95_000);
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  const [h, g] = await Promise.all(contexts.map(context => context.newPage()));
+  try {
+    await setup(h, 'Host');
+    await h.getByRole('combobox', { name: 'Game mode', exact: true }).selectOption('vanish');
+    await button(h, 'Create private room').click();
+    await expect(h.locator('#room-status')).toContainText('Vanish');
+    await openPublicLink(g, await h.locator('#invite-link').inputValue(), baseURL!);
+    await button(g, 'Not now').click();
+    await expect(g.getByRole('combobox', { name: 'Game mode', exact: true })).toBeHidden();
+    // Send the previous client's hello once. The host must keep the seat open for a compatible guest.
+    await g.evaluate(() => {
+      const stringify = JSON.stringify;
+      JSON.stringify = (value, ...args) => {
+        if (value?.type === 'hello' && value.supportedSettings) {
+          JSON.stringify = stringify;
+          const hello = { ...value };
+          delete hello.supportedSettings;
+          return stringify(hello);
+        }
+        return Reflect.apply(stringify, JSON, [value, ...args]);
+      };
+    });
+    await button(g, 'Join room').click();
+    await expect(g.locator('#join-error')).toContainText('Update the game');
+    await expect(h.locator('#room-qr')).toBeVisible();
+    await g.locator('#name-one').fill('Guest');
+    await button(g, 'Join room').click();
+    await Promise.all([connected(h), connected(g)]);
+    for (const page of [h, g]) await expect(page.locator('#round-counter')).toHaveText('Vanish · Round 1');
+    for (const [ply, i] of [0, 3, 1, 4, 6, 8, 2].entries()) {
+      await cell(ply % 2 ? g : h, i).click();
+      await expect(cell(ply % 2 ? h : g, i)).toHaveAttribute('data-mark', ply % 2 ? 'O' : 'X');
+    }
+    await g.reload();
+    await button(g, 'Not now').click();
+    await Promise.all([connected(h), connected(g)]);
+    for (const page of [h, g]) {
+      await expect(cell(page, 0)).toHaveAttribute('data-mark', '');
+      await expect(cell(page, 3)).toHaveClass(/expiring/);
+    }
+    await cell(g, 0).click();
+    for (const page of [h, g]) await expect(page.getByRole('dialog', { name: 'Guest wins!' })).toBeVisible();
+    await button(g, 'Rematch').click();
+    await button(h, 'Rematch').click();
+    await expect(g.locator('#turn-status')).toHaveText('Your turn · X');
+    for (const page of [h, g]) await expect(page.locator('#round-counter')).toHaveText('Vanish · Round 2');
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('public matchmaking pairs players using the same rules', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop' || !!process.env.PLAY_URL);
+  test.setTimeout(80_000);
+  const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext({ baseURL })));
+  const [classic, vanish, opponent] = await Promise.all(contexts.map(context => context.newPage()));
+  try {
+    await Promise.all([setup(classic, 'Classic', 'Public match'), setup(vanish, 'Vanish', 'Public match'), setup(opponent, 'Opponent', 'Public match')]);
+    await vanish.getByRole('combobox', { name: 'Game mode', exact: true }).selectOption('vanish');
+    await opponent.getByRole('combobox', { name: 'Game mode', exact: true }).selectOption('vanish');
+    for (const page of [classic, vanish]) {
+      await button(page, 'Find public game').click();
+      await expect(page.locator('#room-qr')).toBeVisible();
+    }
+    await button(opponent, 'Find public game').click();
+    await Promise.all([connected(vanish), connected(opponent)]);
+    await expect(opponent.locator('#round-counter')).toHaveText('Vanish · Round 1');
+    await expect(classic.locator('#room-status')).toHaveText('Looking for another player…');
+    await button(classic, 'Leave room').click();
+    await leaveGame(vanish);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 

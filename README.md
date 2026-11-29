@@ -2,11 +2,13 @@
 
 Play [Tic Tac Toe](https://tictactoe.chrisawad.com/).
 
-- **AI Battle** — play T-3PO on Easy, Medium, or Hard. Hard uses minimax and plays an optimal game.
+- **AI Battle** — play T-3PO on Easy, Medium, or Hard. Hard plays Standard optimally and looks eight moves ahead in Vanish.
 - **Local PvP** — pick names and colors and pass the screen between turns.
 - **Play Online** — create a private room, join a five-character invite, or find a public 3×3 match. Both players vote for a rematch. The score carries over and the other player takes X.
 
-On a rematch, players swap X and O while keeping their chosen colors and match scores. AI Battle and Local PvP save independently on the device and work offline after the first visit. Choose **Install** to open the installation dialog.
+Choose **Standard** or **Vanish** in the **Game settings** card when creating a game. In Vanish, each player keeps up to three marks. Once you have three, your next move removes your oldest mark. The board fades the mark that will disappear. Open **Settings** in the top bar to choose the default for new games on this device. Private guests use the host’s rules, and public matchmaking pairs players who chose the same rules.
+
+On a rematch, players swap X and O while keeping their rules, colors, and match scores. AI Battle and Local PvP save independently on the device and work offline after the first visit. Choose **Install** to open the installation dialog.
 
 ## Run locally
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiMove, boardFor, createMatch, defaultPlayers, markFor, move, nextRound, playerFor, restoreMatch, resultFor, scoresFor, turn, type Match } from '../src/game';
+import { aiMove, boardFor, createMatch, defaultPlayers, markFor, move, moveCount, nextRound, playerFor, restoreMatch, resultFor, scoresFor, turn, vanishingCell, type Match } from '../src/game';
 import { applyRoomMove, assignGuestColor, readyForRematch, roundAction } from '../src/online';
 
 function play(cells: number[], match = createMatch(defaultPlayers)): Match {
@@ -62,6 +62,49 @@ describe('computer opponent', () => {
       board.forEach((mark, i) => { if (!mark) check(play([i], state), ai); });
     }
     for (const mark of ['X', 'O'] as const) check(createMatch(defaultPlayers), mark);
+  });
+});
+
+describe('Vanish Mode', () => {
+  const start = () => createMatch(defaultPlayers, true);
+
+  it('requires an empty destination, expires the mover’s oldest mark before checking for a win, and keeps the rules on rematch', () => {
+    const six = play([0, 3, 1, 4, 6, 8], start());
+    expect(vanishingCell(six)).toBe(0);
+    expect(move(six, 0, 0)).toBeNull();
+    const seven = play([2], six);
+    expect(resultFor(boardFor(seven))).toBeNull();
+    expect(boardFor(seven)[0]).toBeNull();
+    expect(vanishingCell(seven)).toBe(3);
+    expect(moveCount(seven)).toBe(7);
+    expect(applyRoomMove(seven, 1, { kind: 'move', round: 1, ply: 6, cell: 0 })).toBeNull();
+    const final = play([0], seven);
+    expect(boardFor(final)[3]).toBeNull();
+    expect(resultFor(boardFor(final))).toEqual({ mark: 'O', line: [0, 4, 8] });
+    expect(restoreMatch(final)).toEqual(final);
+    const second = nextRound(final);
+    expect(second.vanished).toBe(0);
+    expect(moveCount(second)).toBe(0);
+    expect(markFor(second, 1)).toBe('X');
+    expect(scoresFor(second)).toEqual([0, 1, 0]);
+  });
+
+  it('saves a repeating game in bounded space and rejects invalid mark order or counts', () => {
+    const cycle = [0, 1, 2, 3, 4, 5, 8];
+    const state = play(Array.from({ length: 1000 }, (_, i) => cycle[i % 7]), start());
+    expect(state.moves).toHaveLength(6);
+    expect(moveCount(state)).toBe(1000);
+    expect(restoreMatch(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    expect(vanishingCell(state)).toBe(cycle[994 % 7]);
+    for (const invalid of [{ vanished: -1 }, { vanished: .5 }, { moves: [1, 1, 2, 3, 4, 5] },
+      { moves: [0, 1] }, { moves: [0, 3, 1, 8, 2, 4] }]) {
+      expect(restoreMatch({ ...state, ...invalid })).toBeNull();
+    }
+  });
+
+  it.each(['medium', 'hard'] as const)('%s AI chooses the win that survives removal', difficulty => {
+    const state = play([0, 1, 2, 3, 8, 6], start());
+    expect(aiMove(state, difficulty)).toBe(5);
   });
 });
 

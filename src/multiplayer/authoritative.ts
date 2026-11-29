@@ -44,6 +44,8 @@ export interface AuthoritativeGame<P extends object, Settings, State, Move> {
   moveField?: string;
   legacyRematchSeat?: (state: State, round: number) => MatchSeat;
   queueKey: (settings: Settings) => string;
+  /** Require guests to advertise support before seating them in rooms with these settings. */
+  versionedSettings?: readonly Settings[];
   settings: (state: State) => Settings;
   initial: (settings: Settings) => State;
   advanceRound?: (previous: State) => State;
@@ -69,6 +71,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
   const { waitingHost, codes: { isRoomCode, newRoomCode } } = store;
   const protocol = rules.protocol ?? store.namespace;
   const moveField = rules.moveField ?? "move";
+  const supported = rules.versionedSettings?.map(setting => rules.queueKey(setting));
   const { roomMessages, roomFailure } = createRoomFeedback(store.codes.length);
   type Saved = { room: Room; seat: Side; ticket: string; hostToken?: string };
   type Packet = {
@@ -476,14 +479,16 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
             !/^[a-f0-9-]{36}$/i.test(p.ticket)
           )
             return;
-          if (
-            this.data.room.status === "abandoned" ||
-            (this.data.ticket && this.data.ticket !== p.ticket)
-          ) {
-            send(ch, {
-              type: "reject",
-              reason: this.data.room.status === "abandoned" ? "closed" : "full",
-            });
+          const r = this.data.room;
+          let reason: string | undefined;
+          if (r.status === "abandoned") reason = "closed";
+          else if (this.data.ticket && this.data.ticket !== p.ticket) reason = "full";
+          else if (supported?.length) {
+            const setting = rules.queueKey(rules.settings(r.state));
+            if (supported.includes(setting) && !(Array.isArray(p.supportedSettings) && p.supportedSettings.includes(setting))) reason = "update";
+          }
+          if (reason) {
+            send(ch, { type: "reject", reason });
             setTimeout(() => ch.close(), 250);
             return;
           }
@@ -495,7 +500,6 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
           this.joined = true;
           if (!this.peer?.disconnected) this.serviceNotice = "";
           this.data.ticket = p.ticket;
-          const r = this.data.room;
           if (p.mutualRematch === true) r.rematchVotes ??= [false, false];
           else delete r.rematchVotes;
           if (!r.players.player2) {
@@ -606,6 +610,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
       const receive = (data: unknown) => {
         const p = packet(data);
         if (p?.type === "reject") {
+          if (p.reason === "update") throw new RoomError(roomMessages.update);
           const message = this.data.room.public
             ? roomMessages.publicGone
             : p.reason === "closed" ? roomMessages.closed : roomMessages.full;
@@ -620,7 +625,8 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         const { channel, reply } = await connectRoom(peer, hostId(this.data.room.code), protocol, "join",
           this.network, this.peerEvents.signal, {
             seatSecret: this.data.ticket,
-            open: ch => send(ch, { type: "hello", ticket: this.data.ticket, player: this.me, heartbeat: true, mutualRematch: true }),
+            open: ch => send(ch, { type: "hello", ticket: this.data.ticket, player: this.me, heartbeat: true, mutualRematch: true,
+              ...(supported && { supportedSettings: supported }) }),
             receive,
           }, message => {
             if (this.listen) { this.serviceNotice = message; this.reflect(); }

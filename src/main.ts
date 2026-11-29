@@ -2,12 +2,12 @@ import '@fontsource-variable/outfit/wght.css';
 import '@fontsource-variable/bricolage-grotesque/wght.css';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bot, CircleHelp, Download, Equal, Grid3x3, Link2, Radio, RefreshCw,
-  RotateCcw, Share2, Trophy, UsersRound, Volume2, VolumeX, createIcons,
+  RotateCcw, Settings, Share2, Trophy, UsersRound, createIcons,
 } from 'lucide';
 import { gameAudio, winConfetti } from './celebration';
 import {
   aiMove, boardFor, createMatch, defaultPlayers, difficulties, isPlayer, markFor, move, nextRound,
-  palette, player, playerFor, restoreMatch, resultFor, scoresFor, turn,
+  moveCount, palette, player, playerFor, restoreMatch, resultFor, scoresFor, turn, vanishingCell,
   type Color, type Difficulty, type Match, type Mode, type Player, type PlayerIndex,
 } from './game';
 import { setupInstall } from './install';
@@ -42,6 +42,9 @@ const difficultyHints = {
 };
 
 const form = element<HTMLFormElement>('setup-form');
+const variant = element<HTMLSelectElement>('game-variant');
+const defaultVariant = element<HTMLSelectElement>('default-variant');
+defaultVariant.value = read('default-vanish') === true ? 'vanish' : 'standard';
 const joinCode = element<HTMLInputElement>('join-code');
 const joinError = element('join-error');
 const shareGameDialog = element<HTMLDialogElement>('share-game-dialog');
@@ -54,8 +57,8 @@ const strike = element('strike');
 const cells: HTMLButtonElement[] = [];
 const colors = Object.entries(palette) as [Color, string][];
 const audio = gameAudio();
+const sound = element<HTMLSelectElement>('sound');
 const celebration = winConfetti(element<HTMLCanvasElement>('confetti'));
-let audioEnabled = read('sound') !== false;
 let screen = 'home';
 let mode: Mode = 'local';
 let difficulty: Difficulty = 'medium';
@@ -82,11 +85,10 @@ function notify(message: string) {
   noticeTimer = window.setTimeout(() => { element('notice').textContent = ''; }, 4000);
 }
 
-function updateSound() {
-  audio.enable(audioEnabled);
-  element('sound-button').setAttribute('aria-pressed', String(audioEnabled));
-  element('sound-on').hidden = !audioEnabled;
-  element('sound-off').hidden = audioEnabled;
+function restoreSound() {
+  const enabled = read('sound') !== false;
+  sound.value = enabled ? 'on' : 'off';
+  audio.enable(enabled);
 }
 
 function showScreen(name: 'home' | 'setup' | 'room' | 'game') {
@@ -154,10 +156,12 @@ function setRoomRole(role: RoomRole) {
   form.querySelector<HTMLInputElement>(`[name="room-role"][value="${role}"]`)!.checked = true;
   element('code-field').hidden = !joining;
   joinCode.disabled = !joining;
+  element('variant-choice').hidden = joining;
+  variant.disabled = joining;
   clearRoomError();
   element('room-hint').textContent = joining
     ? 'Use the five-character code from your friend.'
-    : role === 'public' ? 'Play the next available opponent on a 3×3 board.'
+    : role === 'public' ? 'Find an opponent playing the same rules.'
     : 'Invite a friend with a code, link, or QR code.';
   element('start-label').textContent = { guest: 'Join room', public: 'Find public game', host: 'Create private room' }[role];
   const icon = element('profile-one').querySelector<HTMLElement>('.profile-icon')!;
@@ -166,6 +170,18 @@ function setRoomRole(role: RoomRole) {
 }
 
 function openSetup(next: Mode, code = '') {
+  if (history.state?.tttMode !== next) {
+    const destination = new URL(location.href);
+    // A new mode or a direct invite has one Back destination throughout setup and play.
+    if (!history.state?.tttMode || history.state.tttMode === 'home') {
+      const modesURL = new URL(destination);
+      setInviteCode(modesURL, null);
+      history.replaceState({ ...history.state, tttMode: 'home' }, '', modesURL);
+      history.pushState({ ...history.state, tttMode: next }, '', destination);
+    } else {
+      history.replaceState({ ...history.state, tttMode: next }, '');
+    }
+  }
   mode = next;
   setupEvents.abort();
   setupEvents = new AbortController();
@@ -175,6 +191,9 @@ function openSetup(next: Mode, code = '') {
   profileFields('one', mode === 'local' ? 'Player 1' : 'Your player', 'X', first);
   profileFields('two', 'Player 2', 'O', isPlayer(data[1]) ? data[1] : defaultPlayers[1]);
   const savedDifficulty = read('difficulty') as Difficulty;
+  variant.value = defaultVariant.value;
+  variant.disabled = false;
+  element('variant-choice').hidden = false;
   setDifficulty(difficulties.includes(savedDifficulty) ? savedDifficulty : 'medium');
   element('setup-title').textContent = modeInfo[mode][0];
   element('setup-description').textContent = modeInfo[mode][1];
@@ -195,8 +214,25 @@ function openSetup(next: Mode, code = '') {
 function setDifficulty(value: Difficulty) {
   difficulty = value;
   form.querySelector<HTMLInputElement>(`[name="difficulty"][value="${difficulty}"]`)!.checked = true;
-  element('difficulty-hint').textContent = difficultyHints[difficulty];
+  element('difficulty-hint').textContent = difficulty === 'hard' && variant.value === 'vanish'
+    ? 'T-3PO looks eight moves ahead, including marks that vanish.' : difficultyHints[difficulty];
 }
+
+function openSetupFromURL(next: Mode, url: URL) {
+  const code = readInviteCode(url);
+  const value = inviteValue(url);
+  openSetup(next, code ?? value ?? '');
+  if (next === 'online' && value !== null && !code) {
+    setRoomRole('guest');
+    showRoomError(feedback.roomMessages.invalidCode);
+  }
+}
+
+defaultVariant.addEventListener('change', () => save('default-vanish', defaultVariant.value === 'vanish'));
+window.addEventListener('storage', event => {
+  if (event.key === 'ttt:default-vanish' || event.key === null) defaultVariant.value = read('default-vanish') === true ? 'vanish' : 'standard';
+  if (event.key === 'ttt:sound' || event.key === null) restoreSound();
+});
 
 function profileFrom(formData: FormData, slot: 'one' | 'two', fallback: Player) {
   return player(String(formData.get('name-' + slot) ?? ''), (formData.get('color-' + slot) as Color) || fallback.color, fallback.name);
@@ -225,8 +261,9 @@ function goHome() {
 }
 
 function requestHome() {
+  if (screen === 'home') return;
   if (mode === 'online' && screen === 'game') leaveDialog.showModal();
-  else goHome();
+  else history.back();
 }
 
 function startGame(newMatch: Match) {
@@ -283,7 +320,7 @@ function renderGame() {
   const isMyTurn = (mode === 'local' || active === (mode === 'ai' ? 0 : roomPlayer))
     && (!onlineView || (onlineView.connected && !onlineView.syncing));
   const roundCounter = element('round-counter');
-  roundCounter.textContent = `Round ${current.round}`;
+  roundCounter.textContent = (current.vanished === undefined ? '' : 'Vanish · ') + `Round ${current.round}`;
   roundCounter.hidden = Boolean(result);
   element('result-button').hidden = !result;
   if (onlineView && (!onlineView.connected || onlineView.notice)) showTurnStatus(onlineView.notice || 'Board saved. Waiting for your opponent to reconnect…');
@@ -330,7 +367,9 @@ function renderGame() {
     cell.style.setProperty('--player', palette[color]);
     cell.classList.toggle('last', current.moves.at(-1) === i);
     cell.classList.toggle('winning', Boolean(result?.mark && result.line.includes(i)));
-    cell.setAttribute('aria-label', `Square ${i + 1}, ${mark ?? 'empty'}`);
+    const expires = !result && i === vanishingCell(current);
+    cell.classList.toggle('expiring', expires);
+    cell.setAttribute('aria-label', `Square ${i + 1}, ${mark ?? 'empty'}` + (expires ? ', vanishes on this turn' : ''));
     cell.setAttribute('aria-disabled', String(occupied || Boolean(result) || !isMyTurn));
   });
   strike.hidden = !result?.mark;
@@ -386,7 +425,7 @@ function placeMark(index: number) {
   const actor = mode === 'online' ? roomPlayer : mode === 'ai' ? 0 : playerFor(match, turn(match));
   const next = move(match, index, actor);
   if (!next) return;
-  if (mode === 'online' && !multiplayer.send({ kind: 'move', round: match.round, ply: match.moves.length, cell: index })) return;
+  if (mode === 'online' && !multiplayer.send({ kind: 'move', round: match.round, ply: moveCount(match), cell: index })) return;
   finishMove(next);
 }
 
@@ -451,7 +490,7 @@ function clearInviteURL() {
   const url = new URL(location.href);
   if (inviteValue(url) === null) return;
   setInviteCode(url, null);
-  history.replaceState(null, '', url);
+  history.replaceState(history.state, '', url);
 }
 
 function exitOnline() {
@@ -468,7 +507,7 @@ function showOnline(view: OnlineView, selected: Player) {
     const url = new URL(location.href);
     if (inviteValue(url) !== null && readInviteCode(url) !== room.code) {
       setInviteCode(url, room.code);
-      history.replaceState(null, '', url);
+      history.replaceState(history.state, '', url);
     }
   }
   if (room.status === 'abandoned') {
@@ -478,7 +517,8 @@ function showOnline(view: OnlineView, selected: Player) {
     return;
   }
   if (room.status === 'waiting' || !room.players.player2) {
-    element('room-status').textContent = view.notice || (room.public ? 'Looking for another player…' : 'Waiting for a friend to join…');
+    const waiting = room.public ? 'Looking for another player…' : 'Waiting for a friend to join…';
+    element('room-status').textContent = view.notice || (room.state.vanished === undefined ? waiting : `Vanish · ${waiting}`);
     element('invite').hidden = false;
     if (element('room-code').textContent !== room.code) void invitations.show(room.code);
     return;
@@ -491,7 +531,7 @@ function showOnline(view: OnlineView, selected: Player) {
     if (view.connected && roomPlayer === 1 && next.players[1].color !== selected.color)
       notify(`You’re playing ${next.players[1].color}. Your host picked ${selected.color} too.`);
   } else if (match.round !== next.round) rematch(next);
-  else if (next.moves.length > match.moves.length) finishMove(next);
+  else if (moveCount(next) > moveCount(match)) finishMove(next);
   else { match = next; renderGame(); }
   ready = room.rematchVotes ?? [false, false];
   connectionRoute.textContent = view.connected
@@ -510,7 +550,8 @@ async function openOnline(action: Operation, profile: Player, code = '') {
     public: 'Looking for another player…', restore: 'Reopening your room…' }[action];
   showScreen('room');
   try {
-    const room = await enter(action, profile, '3x3', code, message => {
+    const vanish = (action === 'create' || action === 'public') && variant.value === 'vanish';
+    const room = await enter(action, profile, vanish ? 'vanish' : '3x3', code, message => {
       if (!attempt.signal.aborted) status.textContent = message;
     }, attempt.signal);
     if (attempt.signal.aborted) { room.stop(); return; }
@@ -595,11 +636,11 @@ enableGameLinkCopy(installLink, element('copy-install-link'), element('install-c
   'Link copied.', 'Use your device’s Copy command to copy the selected link.');
 
 element('room-back').addEventListener('click', exitOnline);
-element('sound-button').addEventListener('click', () => {
-  audioEnabled = !audioEnabled;
-  updateSound();
-  if (audioEnabled) { audio.unlock(); audio.place('X'); }
-  save('sound', audioEnabled);
+sound.addEventListener('change', () => {
+  const enabled = sound.value === 'on';
+  audio.enable(enabled);
+  if (enabled) { audio.unlock(); audio.place('X'); }
+  save('sound', enabled);
 });
 element('resume-button').addEventListener('click', () => {
   if (mode === 'online') {
@@ -616,6 +657,7 @@ element('resume-button').addEventListener('click', () => {
 form.addEventListener('change', event => {
   const input = event.target as HTMLInputElement;
   if (input.name === 'difficulty') setDifficulty(input.value as Difficulty);
+  if (event.target === variant && mode === 'ai') setDifficulty(difficulty);
   if (input.name === 'room-role') setRoomRole(input.value as RoomRole);
 });
 joinCode.addEventListener('input', clearRoomError);
@@ -644,13 +686,17 @@ form.addEventListener('submit', event => {
     return;
   }
   if (mode === 'ai') save('difficulty', difficulty);
-  startGame(createMatch([first, mode === 'ai' ? { name: 'T-3PO', color: 'coral' } : second]));
+  startGame(createMatch([first, mode === 'ai' ? { name: 'T-3PO', color: 'coral' } : second], variant.value === 'vanish'));
   writeMatch();
 });
 leaveDialog.addEventListener('close', () => {
   const action = leaveDialog.returnValue;
   leaveDialog.returnValue = '';
-  if (action === 'leave') exitOnline();
+  if (action === 'leave') {
+    exitOnline();
+    if (leaveToModes) history.back();
+  }
+  leaveToModes = false;
 });
 resultDialog.addEventListener('close', () => {
   celebration.stop();
@@ -675,11 +721,35 @@ resultDialog.addEventListener('close', () => {
 element('result-button').addEventListener('click', () => showResult(false));
 
 createIcons({
-  icons: { ArrowLeft, ArrowRight, ArrowUpRight, Bot, CircleHelp, Download, Equal, Grid3x3, Link2, Radio, RefreshCw, RotateCcw, Share2, Trophy, UsersRound, Volume2, VolumeX },
+  icons: { ArrowLeft, ArrowRight, ArrowUpRight, Bot, CircleHelp, Download, Equal, Grid3x3, Link2, Radio, RefreshCw, RotateCcw, Settings, Share2, Trophy, UsersRound },
   attrs: { 'aria-hidden': 'true' },
 });
-updateSound();
+restoreSound();
+let leaveToModes = false;
+let dismissAfterBack: HTMLDialogElement | undefined;
+window.addEventListener('popstate', event => {
+  const route = event.state?.tttMode;
+  if (route === 'home' && screen !== 'home') {
+    const modal = document.activeElement?.closest('dialog[open]') ?? document.querySelector('dialog[open]');
+    if (modal instanceof HTMLDialogElement) {
+      dismissAfterBack = modal;
+      history.forward();
+    } else if (mode === 'online' && screen === 'game') {
+      // Restore the room entry before asking, so Keep playing leaves Back usable.
+      leaveToModes = true;
+      history.forward();
+    } else goHome();
+  } else if (route === 'ai' || route === 'local' || route === 'online') {
+    if (dismissAfterBack) {
+      dismissAfterBack.close();
+      dismissAfterBack = undefined;
+    } else if (screen === 'home') openSetupFromURL(route, new URL(location.href));
+    else if (leaveToModes && screen === 'game' && !leaveDialog.open) leaveDialog.showModal();
+    else leaveToModes = false;
+  }
+});
 window.addEventListener('hashchange', event => {
+  if (history.state?.tttMode) return; // The preceding popstate already handled this traversal.
   const requested = inviteValue(new URL(event.newURL));
   if (requested !== null && requested !== inviteValue(new URL(event.oldURL))) location.reload();
 });
@@ -689,19 +759,17 @@ const hasInvite = inviteValue(url) !== null;
 const saved = !hasInvite || invited ? savedRoom(invited ?? undefined) : undefined;
 const waiting = roomStore.waitingHost.read();
 const restoreCode = saved?.room.code ?? (waiting && (!hasInvite || waiting.code === invited) ? waiting.code : '');
-if (hasInvite || restoreCode) openSetup('online', invited || inviteValue(url) || '');
+if (hasInvite || restoreCode) openSetupFromURL('online', url);
 if (restoreCode) void openOnline('restore', saved?.room.players.player1 ?? waiting!.profile.player, restoreCode);
-else if (hasInvite && !invited) {
-  setRoomRole('guest');
-  showRoomError(feedback.roomMessages.invalidCode);
-}
 if (!restoreCode && (!hasInvite || invited)) multiplayer.restore(invited ?? undefined);
+// An ordinary reload outside a room starts at Modes, with saved games offered in setup.
+if (screen === 'home' && history.state?.tttMode && history.state.tttMode !== 'home') history.back();
 setupInstall(
   element('install-button'), element('install-dialog'), element('update-button'), () => {
     const code = joinCode.value.trim().toUpperCase();
     if (mode !== 'online' || (screen !== 'setup' && screen !== 'room') || joinCode.disabled || !isRoomCode(code)) return;
     const target = new URL(location.href);
     setInviteCode(target, code);
-    history.replaceState(null, '', target);
+    history.replaceState(history.state, '', target);
   },
 );
