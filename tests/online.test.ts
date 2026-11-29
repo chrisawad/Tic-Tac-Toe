@@ -84,6 +84,21 @@ describe('room failure messages', () => {
     await vi.waitFor(() => expect(failure).toHaveBeenCalledWith(relayFailureMessage, undefined));
   });
 
+  it.each(['checking', 'connected', 'completed'])('times direct fallback from the host answer while ICE is %s', state => {
+    vi.stubEnv('VITE_TURN_WORKER_URL', 'https://worker.example/');
+    vi.mocked(requestMatchRelay).mockClear().mockImplementation(() => new Promise(() => {}));
+    const { rtc } = attempt();
+    vi.advanceTimersByTime(7000);
+    expect(requestMatchRelay).not.toHaveBeenCalled();
+    rtc.remoteDescription = { type: 'answer' };
+    rtc.iceConnectionState = state;
+    rtc.dispatchEvent(new Event('signalingstatechange'));
+    vi.advanceTimersByTime(5999);
+    expect(requestMatchRelay).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(requestMatchRelay).toHaveBeenCalledTimes(state === 'checking' ? 1 : 0);
+  });
+
   it.each(['error', 'silent close', 'new offer'])('keeps the invite open across a pending guest’s %s', issue => {
     const peer = Object.assign(new EventEmitter(), { open: true, destroy: vi.fn() });
     createPeer.mockClear().mockReturnValue(peer);

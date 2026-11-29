@@ -2,6 +2,7 @@ import type Peer from "peerjs";
 import type { DataConnection } from "peerjs";
 import { verifyRelayPlayer } from "./turnstile";
 import { relayIceConfiguration } from "./rtc";
+import { expireSignalingChannel, sendSignalingOffer } from "./signaling";
 
 type Purpose = "find" | "join";
 type Fields = Record<string, string>;
@@ -53,13 +54,6 @@ async function redeem(base: string, match: string, session: string, sitekey: str
   return relayIceConfiguration(iceServers);
 }
 
-// PeerJS delivers offer metadata through signaling, before ICE or the data channel opens.
-function notify(peer: Peer, target: string, metadata: Fields) {
-  const channel = peer.connect(target, { label, serialization: "json", metadata });
-  channel.on("error", () => {});
-  setTimeout(() => channel.close(), 6000);
-}
-
 function nextReply(peer: Peer, target: string, game: string, commitment: string, phase: string, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
@@ -86,7 +80,7 @@ export async function requestMatchRelay(peer: Peer, target: string, base: string
   try {
     const [match] = await Promise.all([
       nextReply(peer, target, game, commitment, "offer", AbortSignal.any([signal, AbortSignal.timeout(25000)])),
-      Promise.resolve().then(() => notify(peer, target, { phase: "request", game, purpose, commitment, proof })),
+      Promise.resolve().then(() => sendSignalingOffer(peer, target, label, { phase: "request", game, purpose, commitment, proof })),
     ]);
     const [readyMatch, config] = await Promise.all([
       nextReply(peer, target, game, commitment, "ready", signal),
@@ -117,8 +111,7 @@ export function receiveMatchRelay(peer: Peer, ch: DataConnection, base: string |
     ch.close();
     return true;
   }
-  ch.on("error", () => {});
-  setTimeout(() => ch.close(), 6000);
+  expireSignalingChannel(ch);
   if (!base || m?.phase !== "request" || m.game !== game || m.purpose !== purpose ||
       typeof m.commitment !== "string" || !digestPattern.test(m.commitment) || lifetime.aborted) return true;
   const expected = seat();
@@ -128,7 +121,7 @@ export function receiveMatchRelay(peer: Peer, ch: DataConnection, base: string |
   active.add(ch.peer);
   const { commitment } = m;
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(verificationWindow)]);
-  const reply = (phase: string, match: string) => notify(peer, ch.peer, { phase, game, commitment, match });
+  const reply = (phase: string, match: string) => sendSignalingOffer(peer, ch.peer, label, { phase, game, commitment, match });
   void (async () => {
     if (expected && await digest(commitment + ":" + expected) !== m.proof) throw failure();
     const { match, session, sitekey } = await result(await post(base, "matches", {

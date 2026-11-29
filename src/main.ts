@@ -572,6 +572,13 @@ async function openOnline(action: Operation, profile: Player, code = '') {
   }
 }
 
+// A touch can synthesize :hover even on a laptop with a mouse attached.
+function setBoardPointer(event: PointerEvent) {
+  boardElement.toggleAttribute('data-mouse', event.pointerType === 'mouse');
+}
+boardElement.addEventListener('pointerover', setBoardPointer);
+boardElement.addEventListener('pointerdown', setBoardPointer);
+
 for (let i = 0; i < 9; i++) {
   const cell = document.createElement('button');
   cell.type = 'button';

@@ -9,6 +9,20 @@ const directServers: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478',
 
 export const directRtcConfig: RTCConfiguration = { ...defaultRtcConfig, iceServers: directServers };
 
+// Start the grace period when the host answers. A slow room lookup shouldn't cost either player a verification.
+export function onDirectRouteStalled(pc: RTCPeerConnection, signal: AbortSignal, retry: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function answered() {
+    if (!pc.remoteDescription || timer !== undefined) return;
+    timer = setTimeout(() => {
+      if (pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') retry();
+    }, 6000);
+  }
+  pc.addEventListener('signalingstatechange', answered, { signal });
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  answered();
+}
+
 export function relayIceConfiguration(iceServers: unknown): RTCConfiguration {
   const servers: RTCIceServer[] = [];
   if (Array.isArray(iceServers)) {

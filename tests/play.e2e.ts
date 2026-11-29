@@ -22,6 +22,36 @@ async function startLocal(page: Page, firstPlayer = 'Emu') {
   await page.getByRole('button', { name: 'Start battle' }).click();
 }
 
+test('the board highlights mouse hover and keyboard focus but stays quiet under a finger', async ({ page, isMobile }) => {
+  await startLocal(page);
+  const center = square(page, 4);
+  const idleBorder = await square(page, 8).evaluate(cell => getComputedStyle(cell).borderColor);
+  if (isMobile) {
+    const touch = await page.context().newCDPSession(page);
+    const bounds = (await center.boundingBox())!;
+    const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, force: 0.1 };
+    // Start with a real mouse hover to cover switching input on a hybrid device.
+    await page.mouse.move(point.x, point.y);
+    await expect(center).not.toHaveCSS('border-color', idleBorder);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await expect(center).toHaveCSS('border-color', idleBorder);
+    await expect(center).toHaveCSS('background-image', await square(page, 8).evaluate(cell => getComputedStyle(cell).backgroundImage));
+    await expect(center).toHaveAttribute('data-mark', '');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(center).toHaveAttribute('data-mark', '');
+    await center.tap();
+    await expect(center).toHaveAttribute('data-mark', 'X');
+    await touch.detach();
+  } else {
+    await center.hover();
+    await expect(center).not.toHaveCSS('border-color', idleBorder);
+  }
+  await center.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(square(page, 5)).toBeFocused();
+  await expect(square(page, 5)).toHaveCSS('outline-style', 'solid');
+});
+
 test('game settings card and browser Back across mode creation and play', async ({ page }) => {
   await page.goto('./icon.svg');
   const previous = page.url();
@@ -766,16 +796,34 @@ const liveRelay = process.env.LIVE_TURN_TEST === '1';
 const requireRelay = Boolean(testRelay) || liveRelay;
 const testWorker = testRelay && process.env.TEST_TURN_WORKER_URL;
 const isolatedRelayTest = !process.env.LIVE_ROOM_TEST && !process.env.PLAY_URL;
-for (const retryThroughRelay of isolatedRelayTest ? [false, true] : [Boolean(testWorker) || liveRelay]) {
-  const routeTest = retryThroughRelay ? 'a failed first connection automatically recovers through the relay'
+const routeCases = isolatedRelayTest ? ['direct', 'failed private', 'stalled public'] : [testWorker || liveRelay ? 'failed private' : 'direct'];
+for (const scenario of routeCases) {
+  const publicSearch = scenario === 'stalled public';
+  const retryThroughRelay = scenario !== 'direct';
+  const routeTest = publicSearch ? 'a public search with stalled direct ICE verifies each seat once and starts the game'
+    : retryThroughRelay ? 'a failed first connection automatically recovers through the relay'
     : requireRelay ? 'two browsers show a relayed game connection' : 'two browsers can play directly with an unresolvable relay and no STUN server';
   test(routeTest, async ({ page, playwright, isMobile, baseURL }) => {
     test.skip(!isolatedRelayTest && !process.env.LIVE_ROOM_TEST, 'Requires a signaling server');
     test.setTimeout(65_000);
     const secondBrowser = await playwright.chromium.launch();
     try {
-      const guest = await secondBrowser.newPage({ isMobile });
-      let requests = 0, commitment = '', joined = false;
+      const guest = await secondBrowser.newPage({ isMobile, baseURL });
+      let requests = 0, admissions = 0, commitment = '', joined = false;
+      let directJoin = '', answeredAt = 0, requestedRelayAt = 0;
+      if (publicSearch) guest.on('websocket', socket => {
+        socket.on('framesent', ({ payload }) => {
+          const frame = JSON.parse(String(payload));
+          if (frame.type !== 'OFFER') return;
+          const meta = frame.payload.metadata;
+          if (meta?.type === 'join' && !meta.relayMatch) directJoin = frame.payload.connectionId;
+          if (meta?.phase === 'request' && meta.purpose === 'join') requestedRelayAt = Date.now();
+        });
+        socket.on('framereceived', ({ payload }) => {
+          const frame = JSON.parse(String(payload));
+          if (frame.type === 'ANSWER' && frame.payload.connectionId === directJoin) answeredAt = Date.now();
+        });
+      });
       const minted = new Set<string>();
       for (const playerPage of [page, guest]) {
         const servers = [{ urls: testRelay || 'turn:relay.invalid:3478', username: process.env.TEST_TURN_USER || 'test', credential: process.env.TEST_TURN_PASSWORD || 'test' }];
@@ -788,6 +836,7 @@ for (const retryThroughRelay of isolatedRelayTest ? [false, true] : [Boolean(tes
             contentType: "text/javascript", body: `window.turnstile = {
               render(element, options) {
                 if (options.sitekey !== 'fixture-sitekey' || options.action !== 'game_relay') throw Error('Unexpected widget');
+                document.documentElement.dataset.verifications = String(Number(document.documentElement.dataset.verifications || 0) + 1);
                 queueMicrotask(() => options.callback(options.cData));
                 return 'widget';
               },
@@ -800,6 +849,7 @@ for (const retryThroughRelay of isolatedRelayTest ? [false, true] : [Boolean(tes
             const body = route.request().postDataJSON();
             const ok = (json: object) => route.fulfill({ json });
             if (path === 'matches' && seat === 'host' && body.game === 'chrisawad-tic-tac-toe-v2' && body.hostPeer !== body.guestPeer) {
+              admissions++;
               commitment = body.guestCommitment;
               return ok({ match: 'mock-match', session: 'host-session', sitekey: 'fixture-sitekey' });
             }
@@ -821,12 +871,14 @@ for (const retryThroughRelay of isolatedRelayTest ? [false, true] : [Boolean(tes
         } else if (!liveRelay) {
           config.iceServers = servers;
         }
-        await playerPage.addInitScript(({ overrides, interruptFirstAnswer, simulateRelay }) => {
+        await playerPage.addInitScript(({ overrides, interruptFirstAnswer, simulateRelay, stallDirect }) => {
           const configFor = (config?: RTCConfiguration) => {
             if (simulateRelay && config?.iceTransportPolicy === 'relay') {
               document.documentElement.dataset.relaySeat = config.iceServers?.find(s => s.username)?.username;
               return { iceTransportPolicy: 'all' as const, iceServers: [] };
             }
+            // Signaling works, but neither device has candidates for a direct data channel.
+            if (stallDirect) return { iceTransportPolicy: 'relay' as const, iceServers: [] };
             return { ...config, ...overrides };
           };
           window.RTCPeerConnection = class extends RTCPeerConnection {
@@ -845,24 +897,40 @@ for (const retryThroughRelay of isolatedRelayTest ? [false, true] : [Boolean(tes
               }
             }
           };
-        }, { overrides: config, interruptFirstAnswer: retryThroughRelay && playerPage === guest, simulateRelay: isolatedRelayTest });
+        }, { overrides: config, interruptFirstAnswer: retryThroughRelay && !publicSearch && playerPage === guest,
+          simulateRelay: isolatedRelayTest, stallDirect: publicSearch });
       }
       await visit(page);
       await mode(page, 'online').click();
-      await page.getByRole('button', { name: 'Create private room' }).click();
+      if (publicSearch) await page.getByText('Public match', { exact: true }).click();
+      await page.getByRole('button', { name: publicSearch ? 'Find public game' : 'Create private room' }).click();
       await expect(page.locator('#room-qr')).toBeVisible();
       expect(requests).toBe(0);
-      await openPublicLink(guest, await page.locator('#invite-link').inputValue(), baseURL!);
-      await dismissInstall(guest);
-      await guest.getByRole('button', { name: 'Join room' }).click();
-      if (retryThroughRelay) await expect(guest.locator('#room-status')).toContainText('Retrying through the backup relay');
+      if (publicSearch) {
+        await visit(guest);
+        await mode(guest, 'online').click();
+        await guest.getByText('Public match', { exact: true }).click();
+        await guest.getByRole('button', { name: 'Find public game' }).click();
+      } else {
+        await openPublicLink(guest, await page.locator('#invite-link').inputValue(), baseURL!);
+        await dismissInstall(guest);
+        await guest.getByRole('button', { name: 'Join room' }).click();
+      }
+      if (retryThroughRelay) await expect(guest.locator('#room-status')).toContainText('Retrying through the backup relay', { timeout: 15_000 });
       await expect(page.locator('#turn-status')).toHaveText('Your turn · X', { timeout: 42_000 });
       for (const device of [page, guest]) {
         await expect(device.locator('#connection-route')).toHaveText(requireRelay ? 'Via relay' : 'Direct');
         await expect(device.locator('#connection-route')).toBeInViewport({ ratio: 1 });
       }
       if (retryThroughRelay && (testWorker || isolatedRelayTest)) {
+        expect(admissions).toBe(1);
         expect([...minted].sort()).toEqual(['guest', 'host']);
+        for (const device of [page, guest]) await expect(device.locator('html')).toHaveAttribute('data-verifications', '1');
+        if (publicSearch) {
+          expect(answeredAt).toBeGreaterThan(0);
+          expect(requestedRelayAt - answeredAt).toBeGreaterThanOrEqual(5500);
+          expect(requestedRelayAt - answeredAt).toBeLessThan(12_000);
+        }
         if (isolatedRelayTest) {
           await expect(page.locator('html')).toHaveAttribute('data-relay-seat', 'host');
           await expect(guest.locator('html')).toHaveAttribute('data-relay-seat', 'guest');

@@ -397,6 +397,8 @@ body:has(.game-screen:not([hidden])) {
 .board-wrap { position: relative; width: min(100cqw, 100cqh, 600px); }
 .board {
   position: relative;
+  -webkit-user-select: none;
+  user-select: none;
   display: grid;
   grid-template: repeat(3, 1fr) / repeat(3, 1fr);
   aspect-ratio: 1;
@@ -423,7 +425,7 @@ body:has(.game-screen:not([hidden])) {
 .cell:focus-visible { outline-offset: -5px; z-index: 1; }
 .cell.expiring { border-style: dashed; }
 .cell.expiring .mark { opacity: .52; }
-.cell:not([aria-disabled="true"]):hover { border-color: #ae98df; background: #3b2e51; }
+.board[data-mouse] .cell:not([aria-disabled="true"]):hover { border-color: #ae98df; background: #3b2e51; }
 .cell.last .mark { animation: place .23s cubic-bezier(.2, .9, .4, 1.3) both; }
 .cell.winning { background: color-mix(in srgb, var(--player) 20%, #211a31); border-color: color-mix(in srgb, var(--player) 72%, #211a31); }
 @keyframes place { from { scale: .55; opacity: .25; } to { scale: 1; opacity: 1; } }

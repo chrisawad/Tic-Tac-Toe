@@ -1,7 +1,7 @@
 import { Peer, type DataConnection, type PeerOptions } from 'peerjs';
 import { observeConnectionRoute, type ConnectionRoute } from './connection-route';
 import { newRoomCode, type createRoomCodes } from './invite';
-import { trackConnectionSetup } from './rtc';
+import { onDirectRouteStalled, trackConnectionSetup } from './rtc';
 import { receiveMatchRelay, relayFailureMessage, requestMatchRelay } from './relay-admission';
 import { prepareNetwork } from './transport';
 
@@ -149,6 +149,9 @@ export function openPeerRoom<Profile, Action extends object>(
     sentHello = false;
     channelEvents = new AbortController();
     joinFailure = trackConnectionSetup(connection, host, channelEvents.signal);
+    if (!host && game.relayUrl && !retriedRelay) onDirectRouteStalled(pc, channelEvents.signal, () => {
+      if (current() && !connection.open) failConnection();
+    });
     timeLimit(() => {
       if (!current()) return;
       // A relay lookup can fail while ICE is still checking a usable direct route.

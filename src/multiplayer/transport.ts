@@ -1,8 +1,11 @@
 import type Peer from "peerjs";
 import type { DataConnection } from "peerjs";
 import { NoHostReply, RoomError } from "./feedback";
-import { defaultRtcConfig, directRtcConfig, trackConnectionSetup } from "./rtc";
+import { defaultRtcConfig, directRtcConfig, onDirectRouteStalled, trackConnectionSetup } from "./rtc";
 import { relayFailureMessage, requestMatchRelay } from "./relay-admission";
+import { expireSignalingChannel } from "./signaling";
+
+export const publicInviteLabel = "public-invite-v1";
 
 export function prepareNetwork(endpoint?: string) {
   return { config: endpoint ? directRtcConfig : defaultRtcConfig, endpoint };
@@ -45,11 +48,12 @@ export async function connectRoom<T>(
     return new Promise((resolve, reject) => {
       signal.throwIfAborted();
       const original = peer.options.config;
+      const lookup = type === "find" && !relay ? crypto.randomUUID() : undefined;
       let ch: DataConnection;
       try {
         if (relay) peer.options.config = relay.config;
         ch = peer.connect(target, {
-          reliable: true, serialization: "json", metadata: { app: protocol, type, ...(relay && { relayMatch: relay.match }) },
+          reliable: true, serialization: "json", metadata: { app: protocol, type, lookup, ...(relay && { relayMatch: relay.match }) },
         });
       } finally {
         // PeerJS constructs the RTCPeerConnection inside connect().
@@ -72,12 +76,13 @@ export async function connectRoom<T>(
         settled = true;
         clearTimeout(timer);
         events.abort();
+        if (lookup) peer.off("connection", signaledInvite);
         signal.removeEventListener("abort", canceled);
         peer.off("error", peerError);
         ch.off("open", onOpen);
         ch.off("data", onData);
-        ch.off("close", connectionFailed);
-        ch.off("error", connectionFailed);
+        ch.off("close", channelFailed);
+        ch.off("error", channelFailed);
       }
       function fail(error: unknown) {
         if (settled) return;
@@ -90,6 +95,16 @@ export async function connectRoom<T>(
         answered ||= !!pc.remoteDescription;
         if (answered && !opened && network.endpoint && !relay) fail(new RetryWithRelay(explain()));
         else fail(answered || opened ? new RoomError(explain()) : new NoHostReply(explain()));
+      }
+      function channelFailed() {
+        // A queue reply can still arrive over signaling. Leave its existing deadline running.
+        if (!lookup || opened) connectionFailed();
+      }
+      function signaledInvite(reply: DataConnection) {
+        if (reply.label !== publicInviteLabel) return;
+        expireSignalingChannel(reply);
+        const meta = reply.metadata;
+        if (reply.peer === target && meta?.app === protocol && meta.lookup === lookup) onData(meta.invite);
       }
       function canceled() { fail(signal.reason); }
       function peerError(error: Error & { type?: string }) {
@@ -110,14 +125,18 @@ export async function connectRoom<T>(
       pc.addEventListener("signalingstatechange", () => { answered ||= !!pc.remoteDescription; }, { signal: events.signal });
       pc.addEventListener("iceconnectionstatechange", () => {
         answered ||= !!pc.remoteDescription;
-        if (pc.iceConnectionState === "failed") connectionFailed();
+        if (pc.iceConnectionState === "failed") channelFailed();
       }, { signal: events.signal });
+      if (lookup) peer.on("connection", signaledInvite);
+      if (network.endpoint && !relay) onDirectRouteStalled(pc, events.signal, () => {
+        if (!opened) connectionFailed();
+      });
       signal.addEventListener("abort", canceled, { once: true });
       peer.on("error", peerError);
       ch.on("open", onOpen);
       ch.on("data", onData);
-      ch.on("close", connectionFailed);
-      ch.on("error", connectionFailed);
+      ch.on("close", channelFailed);
+      ch.on("error", channelFailed);
     });
   }
   try { return await attempt(); }

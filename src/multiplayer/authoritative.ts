@@ -1,7 +1,8 @@
 import Peer, { type DataConnection, type PeerOptions } from "peerjs";
 import { createRoomFeedback, RoomError } from "./feedback";
 import type { HostLobby } from "./lobby-store";
-import { connectRoom, prepareNetwork, holdHostLock, type RoomNetwork } from "./transport";
+import { connectRoom, prepareNetwork, holdHostLock, publicInviteLabel, type RoomNetwork } from "./transport";
+import { expireSignalingChannel, sendSignalingOffer } from "./signaling";
 import { receiveMatchRelay } from "./relay-admission";
 import { observeConnectionRoute, type ConnectionRoute } from "./connection-route";
 import { createRematchRule } from "./rematch";
@@ -441,6 +442,15 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
           ch.close();
           return;
         }
+        const lookup = ch.metadata.lookup;
+        if (this.alias === queue && this.data.room.status === "waiting" &&
+          typeof lookup === "string" && /^[\da-f-]{36}$/i.test(lookup)) {
+          const invite = JSON.stringify({ type: "invite", code: this.data.room.code });
+          sendSignalingOffer(queue, ch.peer, publicInviteLabel, { app: protocol, lookup, invite });
+          expireSignalingChannel(ch);
+          return;
+        }
+        // Older guests read the invite from the data channel.
         ch.on("open", () => {
           if (this.data.room.status === "waiting")
             send(ch, { type: "invite", code: this.data.room.code });
