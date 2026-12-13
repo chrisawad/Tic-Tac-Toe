@@ -276,6 +276,48 @@ test('a long winner name fits beside the result with reduced motion', async ({ p
   expect(await page.locator('#board').boundingBox()).toEqual(board);
 });
 
+test('a manually dismissed result stays closed when the animation finishes', async ({ page }) => {
+  await page.clock.install();
+  await startLocal(page);
+  for (const i of [0, 3, 1, 4]) await square(page, i).click();
+  // Open the result in the same task as the last move, before the automatic offer.
+  await page.evaluate(() => {
+    document.querySelectorAll<HTMLButtonElement>('.cell')[2].click();
+    document.querySelector<HTMLButtonElement>('#result-button')!.click();
+  });
+  const result = page.getByRole('dialog', { name: 'Emu wins!' });
+  await expect(result).toHaveAccessibleDescription('Nova gets X and goes first in the rematch.');
+  await page.keyboard.press('Escape');
+  await page.clock.fastForward(1000);
+  await expect(result).toBeHidden();
+  await page.getByRole('button', { name: 'Round result' }).click();
+  await expect(result).toBeVisible();
+});
+
+test('How to play stays readable until dismissed when a round ends', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await startLocal(page);
+  for (const i of [0, 3, 1, 4]) await square(page, i).click();
+  await page.evaluate(() => {
+    document.querySelectorAll<HTMLButtonElement>('.cell')[2].click();
+    document.querySelector<HTMLButtonElement>('[aria-controls="rules-dialog"]')!.click();
+  });
+  await page.clock.fastForward(1000);
+  const dialog = page.getByRole('dialog', { name: 'How to play' });
+  await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Got it' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toContainText('without a winner');
+  await expect(dialog).toContainText('your oldest mark fades');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Got it' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Emu wins!' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rematch' }).click();
+  await expect(page.locator('#turn-status')).toHaveText('Nova’s turn · X');
+});
+
 test('draw uses its own dialog and can return to the board', async ({ page }) => {
   await startLocal(page);
   for (const i of [0, 1, 2, 4, 3, 5, 7, 6, 8]) await square(page, i).click();

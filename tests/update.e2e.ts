@@ -33,6 +33,7 @@ test('a waiting release prompts automatically, can be deferred, and activates on
     release++;
     await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
     await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(/reloads Tic Tac Toe.+try to reconnect you to your saved room/);
     await expect(install).toBeHidden();
     await expect(dialog.getByRole('button', { name: 'Not now' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Not now' }).click();

@@ -464,7 +464,7 @@ dialog {
 }
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { background: #0a0814b8; backdrop-filter: blur(5px); overflow: hidden; overscroll-behavior: contain; }
-dialog h2 { font: 820 clamp(1.85rem, 6vw, 2.55rem)/1.08 var(--display); letter-spacing: -.055em; overflow-wrap: anywhere; }
+dialog :is(h1, h2) { font: 820 clamp(1.85rem, 6vw, 2.55rem)/1.08 var(--display); letter-spacing: -.055em; overflow-wrap: anywhere; }
 dialog p { color: #d0c6e3; margin-top: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 dialog form { margin-top: 23px; }
 .dialog-icon { margin-bottom: 16px; }
@@ -689,8 +689,14 @@ dialog form { margin-top: 23px; }
   .score-panel { margin-top: 9px; }
 
   dialog { padding: 18px 22px; }
-  dialog h2 { font-size: 1.85rem; }
+  dialog :is(h1, h2) { font-size: 1.85rem; }
   dialog form { margin-top: 14px; }
+  #rules-dialog {
+    width: min(38rem, 100dvw - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right)));
+    padding-block: 12px;
+  }
+  #rules-dialog .dialog-icon { display: none; }
+  #rules-dialog p { margin-top: 8px; line-height: 1.35; }
   .result-caption { margin: 8px 0 4px; }
   .trophy { width: 48px; height: 48px; font-size: 1.65rem; border-radius: 14px; }
 }
