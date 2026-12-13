@@ -12,6 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@chrisawad/multiplayer": "link:src/multiplayer",
     "@fontsource-variable/bricolage-grotesque": "^5.2.8",
     "@fontsource-variable/outfit": "^5.2.8",
     "canvas-confetti": "1.9.4",

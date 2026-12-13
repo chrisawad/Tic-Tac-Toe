@@ -1,6 +1,6 @@
 import type Peer from "peerjs";
 import type { DataConnection } from "peerjs";
-import { NoHostReply, RoomError } from "./feedback";
+import { NoHostReply, RelayPaused, RoomError } from "./feedback";
 import { defaultRtcConfig, directRtcConfig, onDirectRouteStalled, trackConnectionSetup } from "./rtc";
 import { relayFailureMessage, requestMatchRelay } from "./relay-admission";
 import { expireSignalingChannel } from "./signaling";
@@ -145,7 +145,10 @@ export async function connectRoom<T>(
     status("Room found. Retrying through the backup relay…");
     let relay;
     try { relay = await requestMatchRelay(peer, target, network.endpoint!, protocol, type, signal, handshake.seatSecret); }
-    catch { signal.throwIfAborted(); throw new RoomError(relayFailureMessage); }
+    catch (error) {
+      signal.throwIfAborted();
+      throw error instanceof RelayPaused ? error : new RelayPaused(relayFailureMessage);
+    }
     return attempt(relay);
   }
 }

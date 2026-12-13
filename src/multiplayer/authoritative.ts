@@ -1,5 +1,7 @@
+import { roomValidator, sessionId } from "./protocol";
 import Peer, { type DataConnection, type PeerOptions } from "peerjs";
-import { createRoomFeedback, RoomError } from "./feedback";
+import { Recovery } from "./recovery";
+import { createRoomFeedback, RelayPaused, RoomError } from "./feedback";
 import type { HostLobby } from "./lobby-store";
 import { connectRoom, prepareNetwork, holdHostLock, publicInviteLabel, type RoomNetwork } from "./transport";
 import { expireSignalingChannel, sendSignalingOffer } from "./signaling";
@@ -26,12 +28,14 @@ export type MatchView<P, State> = {
   route: ConnectionRoute;
   connected: boolean;
   syncing: boolean;
+  retryAvailable: boolean;
   notice: string;
 };
 export interface MatchSession<P, State, Move> {
   watch(listener: (view: MatchView<P, State>) => void): void;
   move(move: Move): void;
   rematch(): void;
+  retryConnection(): void;
   leave(): Promise<void>;
   stop(): void;
 }
@@ -104,20 +108,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
     return next;
   }
   const voteForRematch = createRematchRule(nextRound);
-  function roomOK(r: Room) {
-    return (
-      r &&
-      isRoomCode(r.code) &&
-      Number.isInteger(r.round) &&
-      r.round > 0 &&
-      (r.rematchVotes === undefined || (Array.isArray(r.rematchVotes) && r.rematchVotes.length === 2 &&
-        r.rematchVotes.every(vote => typeof vote === "boolean"))) &&
-      ["waiting", "active", "finished", "abandoned"].includes(r.status) &&
-      store.isProfile(r.players?.player1) &&
-      (!r.players.player2 || store.isProfile(r.players.player2)) &&
-      rules.isState(r.state)
-    );
-  }
+  const roomOK = roomValidator(rules);
   function savedRoom(code?: string): Saved | undefined {
     try {
       const s = store.readMatch(code) as Partial<Saved> | null;
@@ -126,6 +117,8 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         s.room && roomOK(s.room) &&
         (s.seat === "Player1" || s.seat === "Player2") &&
         typeof s.ticket === "string" &&
+        (s.room.status === "waiting" ? s.seat === "Player1" && s.ticket === "" : sessionId(s.ticket)) &&
+        (s.hostToken === undefined || sessionId(s.hostToken)) &&
         s.room.status !== "abandoned"
       )
         return { room: s.room, ticket: s.ticket, seat: s.seat, hostToken: s.hostToken };
@@ -204,7 +197,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
     private closed = false;
     private joined = false;
     private pending = false;
-    private retry = 0;
+    private readonly recovery = new Recovery();
     private dialing = false;
     private route: ConnectionRoute = "unknown";
     private channelEvents?: AbortController;
@@ -289,13 +282,24 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         }
       });
       peer.on("close", () => {
-        if (this.peer === peer && !this.closed) this.retryRecovery();
+        if (this.peer !== peer || this.closed) return;
+        if (this.data.room.status === "waiting") {
+          this.serviceNotice = "Reopening your room. Keep this game open.";
+          this.reflect();
+        }
+        this.retryRecovery();
       });
     }
+    retryConnection() {
+      if (!this.recovery.paused || this.closed) return;
+      this.recovery.reset();
+      this.serviceNotice = "";
+      this.reflect();
+      void this.recover();
+    }
     private retryRecovery() {
-      clearTimeout(this.retry);
       if (!this.closed && !this.parked && this.data.room.status !== "abandoned")
-        this.retry = window.setTimeout(() => void this.recover(), 2000);
+        this.recovery.schedule(() => void this.recover());
     }
     private detach() {
       const alias = this.alias;
@@ -318,14 +322,14 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
     private park() {
       if (this.closed || this.parked || this.data.room.status === "abandoned") return;
       this.parked = true;
-      clearTimeout(this.retry);
+      this.recovery.cancelTimer();
       this.detach();
       this.reflect();
       this.releaseSeat?.();
       this.releaseSeat = undefined;
     }
     private async recover() {
-      if (this.closed || this.parked || document.hidden || this.data.room.status === "abandoned" || this.registration) return;
+      if (this.closed || this.parked || this.recovery.paused || document.hidden || this.data.room.status === "abandoned" || this.registration) return;
       if (!navigator.onLine) {
         this.serviceNotice = "Your board is saved. Reconnecting when you’re back online.";
         this.reflect();
@@ -366,6 +370,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         if (attempt.signal.aborted) { peer.destroy(); return; }
         this.peer = peer;
         this.bindPeer(peer);
+        if (host) this.recovery.reset();
         if (host && this.data.room.public && this.data.room.status === "waiting") {
           try { this.serve(await openPeer(this.network, queueId(rules.settings(this.data.room.state)), undefined, attempt.signal)); }
           catch (error) { if (collision(error)) this.stopPublicSearch(); else throw error; }
@@ -413,9 +418,10 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         room: structuredClone(room),
         seat,
         route: this.route,
-        connected: connected || room.status === "waiting",
+        connected: connected || (room.status === "waiting" && !!this.peer?.open && !this.peer.destroyed),
+        retryAvailable: this.recovery.paused,
         syncing: this.pending,
-        notice: this.serviceNotice || (this.publicSearchStopped && room.status === "waiting" ? roomMessages.publicStopped : ""),
+        notice: this.recovery.notice || this.serviceNotice || (this.publicSearchStopped && room.status === "waiting" ? roomMessages.publicStopped : ""),
       });
     }
     stopPublicSearch() {
@@ -485,8 +491,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
             p.type !== "hello" ||
             !p.player ||
             !store.isProfile(p.player) ||
-            typeof p.ticket !== "string" ||
-            !/^[a-f0-9-]{36}$/i.test(p.ticket)
+            !sessionId(p.ticket)
           )
             return;
           const r = this.data.room;
@@ -613,6 +618,14 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         this.retryRecovery();
       }
     }
+    private acceptsSnapshot(room: Room) {
+      const current = this.data.room;
+      if (!roomOK(room) || room.code !== current.code || !room.players.player2) return false;
+      const key = (r: Room) => rules.queueKey(rules.settings(r.state));
+      if ((current.public || current.players.player2) && key(room) !== key(current)) return false;
+      return room.round > current.round || (room.round === current.round &&
+        rules.revision(room.state) >= rules.revision(current.state));
+    }
     private async dial() {
       const peer = this.peer;
       if (this.closed || this.channel || this.dialing || !peer || !this.network) return;
@@ -626,8 +639,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
             : p.reason === "closed" ? roomMessages.closed : roomMessages.full;
           throw new RoomError(message);
         }
-        if (p?.type === "state" && p.room && roomOK(p.room) &&
-            p.room.code === this.data.room.code && p.room.players.player2) {
+        if (p?.type === "state" && p.room && this.acceptsSnapshot(p.room)) {
           return { room: p.room, heartbeat: p.heartbeat === true };
         }
       };
@@ -647,6 +659,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
         this.joined = true;
         this.pending = false;
         this.serviceNotice = "";
+        this.recovery.reset();
         this.data.room = reply.room;
         this.monitor(channel, reply.heartbeat);
         channel.on("data", data => {
@@ -655,8 +668,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
           if (!p) return;
           this.lastMessage = performance.now();
           if (p.type === "leave") this.data.room.status = "abandoned";
-          else if (p.type === "state" && p.room && roomOK(p.room) &&
-                   p.room.code === this.data.room.code && p.room.players.player2) {
+          else if (p.type === "state" && p.room && this.acceptsSnapshot(p.room)) {
             this.data.room = p.room;
             this.pending = false;
           } else return;
@@ -670,10 +682,11 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
     }
     private async reconnectGuest() {
       const peer = this.peer;
-      if (this.closed || !peer || peer.disconnected || peer.destroyed) return;
+      if (this.closed || this.recovery.paused || !peer || peer.disconnected || peer.destroyed) return;
       try { await this.dial(); }
       catch (error) {
         if (this.closed || this.peer !== peer) return;
+        if (error instanceof RelayPaused) this.recovery.pause(error.message);
         if (error instanceof RoomError && [roomMessages.closed, roomMessages.full, roomMessages.publicGone].includes(error.message)) {
           this.data.room.status = "abandoned";
           this.serviceNotice = error.message;
@@ -745,7 +758,7 @@ export function createAuthoritativeMultiplayer<Player extends object, Settings, 
     stop() {
       if (this.closed) return;
       this.closed = true;
-      clearTimeout(this.retry);
+      this.recovery.cancelTimer();
       this.lifetime.abort();
       this.detach();
       this.handoff?.close();

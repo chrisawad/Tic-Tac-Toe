@@ -3,6 +3,12 @@
   "main": "worker.js",
   "compatibility_date": "2026-11-21",
   "workers_dev": true,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  },
   "durable_objects": {
     "bindings": [{ "name": "ADMISSIONS", "class_name": "TurnAdmissions" }]
   },

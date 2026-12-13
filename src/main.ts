@@ -11,7 +11,7 @@ import {
   type Color, type Difficulty, type Match, type Mode, type Player, type PlayerIndex,
 } from './game';
 import { setupInstall } from './install';
-import { createMultiplayer, createInviteControls, inviteURL, inviteValue, isRoomCode, NoHostReply, readInviteCode, setInviteCode } from './multiplayer';
+import { createMultiplayer, createInviteControls, inviteURL, inviteValue, isRoomCode, NoHostReply, readInviteCode, setInviteCode } from '@chrisawad/multiplayer';
 import { applyRoomMove, enter, feedback, readyForRematch, roomStore, savedRoom, ticTacToeOnline,
   type OnlineView, type RoundAction, type Session } from './online';
 import './style.css';
@@ -330,6 +330,14 @@ function renderGame() {
   else if (mode === 'online' && isMyTurn) showTurnStatus(`Your turn · ${turn(current)}`);
   else if (mode === 'ai' && active === 1) showTurnStatus('T-3PO is thinking…');
   else showTurnStatus(`’s turn · ${turn(current)}`, current.players[active].name);
+  if (onlineView?.retryAvailable) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    retry.textContent = 'Try again';
+    retry.onclick = () => session?.retryConnection();
+    element('turn-status').append(' ', retry);
+  }
   const players = element('players');
   players.replaceChildren(...current.players.map((profile, index) => {
     const card = document.createElement('div');
@@ -535,7 +543,7 @@ function showOnline(view: OnlineView, selected: Player) {
   else { match = next; renderGame(); }
   ready = room.rematchVotes ?? [false, false];
   connectionRoute.textContent = view.connected
-    ? { direct: 'Direct', relay: 'Via relay', unknown: 'Route unknown' }[view.route] : 'Reconnecting…';
+    ? { direct: 'Direct', relay: 'Via relay', unknown: 'Route unknown' }[view.route] : view.retryAvailable ? 'Paused' : 'Reconnecting…';
   if (room.status === 'finished' && resultDialog.open) showResult(false);
 }
 

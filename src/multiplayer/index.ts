@@ -1,7 +1,7 @@
 export { createMultiplayer, type MultiplayerEvents } from './session';
 export type { MultiplayerGame, Seat } from './room';
 export type { ConnectionRoute } from './connection-route';
-export { createInviteControls, inviteURL, inviteValue, isRoomCode, readInviteCode, setInviteCode } from './invite';
+export { createInviteControls, inviteURL, inviteParameter, inviteValue, isRoomCode, readInviteCode, setInviteCode } from './invite';
 export { createRematchRule, type RematchRequest } from './rematch';
 export { createRoomCodes, drawInviteQR, shareInvite } from './invite';
 export { createRoomPersistence, type RoomPersistence } from './persistence';
