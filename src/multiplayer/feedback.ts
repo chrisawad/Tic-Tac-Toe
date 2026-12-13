@@ -2,6 +2,11 @@ export type RoomOperation = "create" | "join" | "public" | "restore" | "play";
 
 // Only game-authored errors can supply text to the interface.
 export class RoomError extends Error {}
+/** Verification failures require explicit consent before another attempt. */
+export class RelayPaused extends RoomError {}
+export class RelayCanceled extends RelayPaused {
+  constructor() { super("The backup relay check was canceled. Try again when both players are ready."); }
+}
 /** No signaling answer arrived. A migrating client can try its previous room namespace. */
 export class NoHostReply extends RoomError {}
 

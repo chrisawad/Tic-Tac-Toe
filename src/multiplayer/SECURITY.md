@@ -34,4 +34,10 @@ The ticket and proof protect **issuance**. Once issued, the temporary TURN crede
 | TURN credential issuance | 12 per IP per minute, 120 total per rolling hour across both games |
 | Issued TURN credential | 1 hour |
 
-These limits count admissions. The Worker has **no per-game or account-wide bandwidth cutoff**. A valid credential can carry traffic throughout its lifetime, and Cloudflare meters the outbound bytes at the relay. Cloudflare currently includes 1,000 GB per month shared across Realtime TURN and SFU, then charges $0.05 per additional GB. Turnstile reduces unauthorized use, but neither verification nor the issuance limits guarantee a zero bill. [Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) · [TURN usage analytics](https://developers.cloudflare.com/realtime/turn/analytics/)
+## Bandwidth monitoring
+
+The shared Worker checks aggregate Cloudflare TURN and SFU outbound bytes across the most recent 31 UTC dates every five minutes. It also refreshes on demand if the stored reading expires. At **600 GB** it writes a warning to Workers Logs. At **800 GB** it pauses new relay matches and credential issuance for both games. A failed or incomplete lookup also pauses issuance. The next successful reading below 800 GB allows new connections. Direct play stays available.
+
+This requires the deployed [budget monitor](https://github.com/chrisawad/Tic-Tac-Toe/blob/main/turn-worker/budget.js), its scheduled trigger, the account ID, and a dedicated read-only Account Analytics token. See [Worker setup](https://github.com/chrisawad/Tic-Tac-Toe#connect-cloudflare-turn) for activation. Updating the web game alone does not enable monitoring.
+
+Cloudflare includes 1,000 GB per month shared across TURN and SFU and charges $0.05 per additional GB. The monitor counts decimal GB. The rolling window can include usage from the previous billing period. A reading may lag, and issued credentials can carry traffic until expiry or revocation. The cutoff cannot guarantee a zero bill. [Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) · [TURN usage analytics](https://developers.cloudflare.com/realtime/turn/analytics/)

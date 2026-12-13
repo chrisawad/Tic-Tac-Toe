@@ -67,6 +67,11 @@ async function issueCredentials(keyId, token, headers) {
 }
 
 export default {
+  async scheduled(_controller, env) {
+    const stub = env.ADMISSIONS.get(env.ADMISSIONS.idFromName('admissions-v1'));
+    const result = await stub.fetch(new Request('https://admissions.internal/refresh-budget', { method: 'POST' }));
+    if (!result.ok) throw new Error('Relay usage monitoring unavailable');
+  },
   async fetch(request, env) {
     const headers = { 'Cache-Control': 'no-store', Vary: 'Origin' };
     const reply = (status, message) => Response.json({ message }, { status, headers });
@@ -88,10 +93,8 @@ export default {
     try {
       const { input, error } = await readInput(request, path === '/v1/credentials' ? bodyLimit + 2048 : bodyLimit);
       if (error) return reply(error, 'Send a small JSON object.');
-      if (path === '/v1/matches' || path === '/v1/credentials') {
-        const { success } = await env.CREDENTIAL_REQUESTS.limit({ key: path + ':' + ip });
-        if (!success) return reply(429, 'Try again in a minute.');
-      }
+      const { success } = await env.CREDENTIAL_REQUESTS.limit({ key: path + ':' + ip });
+      if (!success) return reply(429, 'Try again in a minute.');
       if (path === '/v1/credentials') {
         if (!(await verifyPlayer(input, env.TURNSTILE_SECRET_KEY, new URL(origin).hostname, ip))) {
           return reply(403, 'Player verification failed. Try joining again.');

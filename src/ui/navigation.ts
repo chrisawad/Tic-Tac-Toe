@@ -1,4 +1,4 @@
-import { inviteValue, setInviteCode } from '../multiplayer';
+import { inviteValue, setInviteCode } from '@chrisawad/multiplayer';
 import type { Mode } from '../game';
 import { element } from './dom';
 

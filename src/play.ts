@@ -11,7 +11,7 @@ export type OnlineOptions = {
   mode: 'online';
   seat: PlayerIndex;
   waiting: boolean;
-  connection?: { connected: boolean; syncing: boolean; notice?: string };
+  connection?: { connected: boolean; syncing: boolean; notice?: string; retryAvailable?: boolean };
 };
 export type GameOptions = OnlineOptions | { mode: 'ai' | 'local'; difficulty: Difficulty };
 
@@ -19,10 +19,11 @@ type PlayActions = {
   menu(): void;
   moveOnline(cell: number): void;
   rematchOnline(): void;
+  retryConnection(): void;
 };
 
 export function createPlay(audio: ReturnType<typeof gameAudio>, actions: PlayActions) {
-  const view = createGameView(placeMark);
+  const view = createGameView(placeMark, actions.retryConnection);
   const resultDialog = createResultDialog({ menu: actions.menu, rematch, win: audio.win });
   let current: { match: Match; options: GameOptions } | undefined;
   let aiTimer: number | undefined;

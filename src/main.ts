@@ -3,7 +3,7 @@ import '@fontsource-variable/bricolage-grotesque/wght.css';
 import { gameAudio } from './celebration';
 import { createMatch, move, moveCount, type Match, type Mode, type Player, type PlayerIndex } from './game';
 import { setupInstall } from './install';
-import { createMultiplayer, createInviteControls, inviteURL, inviteValue, NoHostReply, readInviteCode, setInviteCode } from './multiplayer';
+import { createMultiplayer, createInviteControls, inviteURL, inviteValue, NoHostReply, readInviteCode, setInviteCode } from '@chrisawad/multiplayer';
 import { applyRoomMove, enter, feedback, readyForRematch, roomStore, savedRoom, ticTacToeOnline,
   type OnlineView, type RoundAction, type Session } from './online';
 import { createPlay, type OnlineOptions } from './play';
@@ -41,7 +41,7 @@ const setup = createSetup({
 });
 const navigation = createNavigation({ openSetup, openSetupFromURL, clearGame, online: () => setup.mode === 'online' });
 const play = createPlay(audio, {
-  menu: navigation.requestHome, moveOnline, rematchOnline,
+  menu: navigation.requestHome, moveOnline, rematchOnline, retryConnection: () => session?.retryConnection(),
 });
 
 function openSetup(mode: Mode, code?: string) {
@@ -185,7 +185,7 @@ function showOnline(view: OnlineView, selected: Player) {
       notify(`You’re playing ${next.players[1].color}. Your host picked ${selected.color} too.`);
   } else play.sync(next, options);
   connectionRoute.textContent = view.connected
-    ? { direct: 'Direct', relay: 'Via relay', unknown: 'Route unknown' }[view.route] : 'Reconnecting…';
+    ? { direct: 'Direct', relay: 'Via relay', unknown: 'Route unknown' }[view.route] : view.retryAvailable ? 'Paused' : 'Reconnecting…';
 }
 
 async function openOnline(action: Operation, profile: Player, code = '', vanish = false) {

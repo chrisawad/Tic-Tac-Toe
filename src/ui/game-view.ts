@@ -51,8 +51,13 @@ function renderScore(current: Match) {
   }));
 }
 
-export function createGameView(place: (cell: number) => void) {
+export function createGameView(place: (cell: number) => void, retryConnection: () => void) {
   const grid = createBoard(place);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'secondary';
+  retry.textContent = 'Try again';
+  retry.addEventListener('click', retryConnection);
 
   function start(options: GameOptions) {
     const back = options.mode === 'online' ? 'Leave room' : 'All modes';
@@ -82,6 +87,7 @@ export function createGameView(place: (cell: number) => void) {
     else if (mode === 'online' && isMyTurn) showTurnStatus(`Your turn · ${turn(current)}`);
     else if (mode === 'ai' && active === 1) showTurnStatus('T-3PO is thinking…');
     else showTurnStatus(`’s turn · ${turn(current)}`, current.players[active].name);
+    if (onlineView?.retryAvailable) element('turn-status').append(' ', retry);
     renderPlayers(current, options, result ? null : active);
     renderScore(current);
     grid.render(current, board, result, isMyTurn);

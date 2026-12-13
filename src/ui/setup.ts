@@ -1,4 +1,4 @@
-import { isRoomCode } from '../multiplayer';
+import { isRoomCode } from '@chrisawad/multiplayer';
 import {
   defaultPlayers, palette, player, type Color, type Difficulty, type Mark, type Mode, type Player,
 } from '../game';

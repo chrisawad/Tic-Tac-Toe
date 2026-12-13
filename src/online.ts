@@ -1,6 +1,6 @@
 import { boardFor, createRound, isPlayer, isRound, move, moveCount, nextRound, palette, resultFor, type Color, type Match, type Player, type PlayerIndex, type Round } from './game';
 import { createAuthoritativeMultiplayer, createRematchRule, createRoomCodes, createRoomFeedback, createRoomPersistence,
-  type MatchView, type MultiplayerGame, type RematchRequest } from './multiplayer';
+  type MatchView, type MultiplayerGame, type RematchRequest } from '@chrisawad/multiplayer';
 
 const codes = createRoomCodes(5);
 const peerOptions = import.meta.env.VITE_PEER_HOST ? {

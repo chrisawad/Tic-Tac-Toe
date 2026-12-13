@@ -23,6 +23,10 @@ export function inviteValue(url: URL) {
   return new URLSearchParams(url.hash.slice(1)).get('room') ?? url.searchParams.get('room');
 }
 
+export function inviteParameter(url: URL) {
+  return inviteValue(url)?.trim().toUpperCase();
+}
+
 export function setInviteCode(url: URL, code: string | null) {
   const fragment = new URLSearchParams(url.hash.slice(1));
   if (fragment.has('room')) {

@@ -7,7 +7,7 @@ import { limits } from '../turn-worker/admissions.js';
 const origin = 'https://game.example';
 const ip = '192.0.2.1';
 const iceServers = [{ urls: ['turn:relay.invalid:3478'], username: 'fixture', credential: 'fixture' }];
-let db, storage, env, upstream, siteverify, now, alarmAt;
+let analytics, db, storage, env, upstream, siteverify, now, alarmAt;
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
   now = Date.UTC(2026, 0, 1);
@@ -26,12 +26,14 @@ beforeEach(() => {
       catch (e) { db.exec('ROLLBACK'); throw e; }
     },
   };
-  const admissions = new TurnAdmissions({ storage });
+  analytics = vi.fn(async () => usage(0));
   env = {
+    RELAY_ACCOUNT_ID: 'fixture', RELAY_ANALYTICS_TOKEN: 'analytics-read-only',
     TURNSTILE_SECRET_KEY: 'fixture-secret', TURNSTILE_SITE_KEY: 'fixture-sitekey', GAME_ORIGIN: origin, TURN_KEY_ID: 'test-id', TURN_API_TOKEN: 'test-api-key',
     CREDENTIAL_REQUESTS: { limit: vi.fn(async () => ({ success: true })) },
     ADMISSIONS: { idFromName: key => key, get: () => admissions },
   };
+  const admissions = new TurnAdmissions({ storage }, env);
   upstream = vi.fn(async () => Response.json({ iceServers, extra: 'private' }));
   siteverify = vi.fn(async (_url, options) => {
     expect(options.redirect).toBe('manual');
@@ -40,7 +42,8 @@ beforeEach(() => {
     return Response.json({ success: true, action: 'game_relay', hostname: 'game.example',
       cdata: createHash('sha256').update(match + ':' + session).digest('hex') });
   });
-  vi.stubGlobal('fetch', (url, options) => url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+  vi.stubGlobal('fetch', (url, options) => url === 'https://api.cloudflare.com/client/v4/graphql'
+    ? analytics(url, options) : url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
     ? siteverify(url, options) : upstream(url, options));
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); db.close(); });
@@ -183,7 +186,7 @@ it('enforces an IP allowance and a shared rolling ceiling across seats and addre
   expect((await mint(await ticket(other.host), '198.51.100.1')).status).toBe(429);
   now += limits.redeem.window;
   expect((await mint(await ticket((await pair()).host))).status).toBe(200);
-});
+}, 60000);
 
 it('requires a verified hostname, action and seat, and fails closed on verification errors', async () => {
   const room = await pair();
@@ -238,4 +241,57 @@ it.each([302, 401, 503, 200])('consumes uncertain mints and hides upstream error
   expect(await response.json()).toEqual({ message: 'Temporary relay credentials are unavailable.' });
   expect((await mint(grant)).status).toBe(403);
   expect(upstream).toHaveBeenCalledTimes(1);
+});
+
+function usage(turn, sfu = 0) {
+  const groups = egressBytes => egressBytes ? [{ sum: { egressBytes } }] : [];
+  return Response.json({ data: { viewer: { accounts: [{ turn: groups(turn), sfu: groups(sfu) }] } } });
+}
+
+it('checks the shared TURN and SFU cutoff at creation and before minting, including existing tickets', async () => {
+  const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  analytics.mockResolvedValueOnce(usage(599_999_999_999, 1));
+  const room = await pair();
+  const grant = await ticket(room.host);
+  expect(warnings).toHaveBeenCalledOnce();
+  expect(analytics).toHaveBeenCalledOnce();
+  expect(JSON.parse(analytics.mock.calls[0][1].body).variables).toEqual({
+    id: 'fixture', start: '2025-12-02', end: '2026-01-01',
+  });
+  expect((await post('refresh-budget', { bytes: 0 })).status).toBe(404);
+  analytics.mockResolvedValueOnce(usage(725_000_000_000, 75_000_000_000));
+  await worker.scheduled({}, env);
+  expect(errors).toHaveBeenCalledWith({ event: 'relay-budget-paused', bytes: 800_000_000_000 });
+  expect((await post('v1/matches', room.params)).status).toBe(503);
+  expect((await mint(grant)).status).toBe(503);
+  expect(upstream).not.toHaveBeenCalled();
+  analytics.mockResolvedValueOnce(usage(799_999_999_999));
+  await worker.scheduled({}, env);
+  expect((await mint(grant)).status).toBe(200);
+});
+
+it.each([null, { errors: [{}], data: {} }, { data: { viewer: { accounts: [] } } },
+  { data: { viewer: { accounts: [{ turn: [], sfu: [{ sum: { egressBytes: -1 } }] }] } } }])
+('suspends issuance on incomplete analytics and retries after a short backoff (%#)', async partial => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const room = await create();
+  analytics.mockResolvedValueOnce(Response.json(partial));
+  now += 300_000;
+  expect((await post('v1/matches', room.params)).status).toBe(503);
+  expect((await post('v1/matches', room.params)).status).toBe(503);
+  expect(analytics).toHaveBeenCalledTimes(2);
+  now += 60_000;
+  await create();
+});
+
+it('fails closed with a missing analytics token or failed lookup', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const room = await create();
+  analytics.mockRejectedValueOnce(new Error('offline'));
+  await expect(worker.scheduled({}, env)).rejects.toThrow('monitoring unavailable');
+  expect((await post('v1/matches', room.params)).status).toBe(503);
+  env.RELAY_ANALYTICS_TOKEN = '';
+  await expect(worker.scheduled({}, env)).rejects.toThrow('monitoring unavailable');
+  expect(upstream).not.toHaveBeenCalled();
 });

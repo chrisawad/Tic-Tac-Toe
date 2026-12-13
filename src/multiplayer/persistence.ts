@@ -27,7 +27,7 @@ export function createRoomPersistence<Profile, Settings>(options: {
   function clear() {
     try { sessionStorage.removeItem(roomKey); } catch { /* Storage is optional. */ }
   }
-  type SavedSeat = { room: { code: string; status: string }; seat: string; ticket: string; hostToken?: string; deviceSaved?: boolean };
+  type SavedSeat = { room: { code: string; status: string }; seat: string; ticket: string; hostToken?: string; deviceSaved?: boolean; savedAt?: number };
   const prefix = roomKey + ":active:";
   function isSeat(value: unknown): value is SavedSeat {
     const save = value as Partial<SavedSeat> | null;
@@ -56,9 +56,13 @@ export function createRoomPersistence<Profile, Settings>(options: {
     try {
       if (!navigator.locks) return current;
       if (current) {
-        const device = deviceRecord(seatKey(current))?.save;
-        if (device?.seat === current.seat && (device.ticket === current.ticket ||
-          (current.hostToken && current.hostToken === device.hostToken))) return device;
+        const mirror = deviceRecord(seatKey(current));
+        const device = mirror?.save;
+        if (mirror && device?.seat === current.seat && (device.ticket === current.ticket ||
+            (current.hostToken && current.hostToken === device.hostToken))) {
+          // An interrupted device write can leave the newer snapshot in this tab.
+          return Number.isSafeInteger(current.savedAt) && current.savedAt! > mirror.time ? current : device;
+        }
         // A missing mirror means this seat was explicitly released in another window.
         return current.deviceSaved ? undefined : current;
       }
@@ -74,14 +78,22 @@ export function createRoomPersistence<Profile, Settings>(options: {
     } catch { return current; }
   }
   function saveMatch(save: SavedSeat) {
-    if (active(save) && navigator.locks) {
-      try {
-        localStorage.setItem(seatKey(save), JSON.stringify({ save, time: Date.now() }));
-        remember({ ...save, deviceSaved: true });
-        return;
-      } catch { /* Fall back to the original tab when device storage is unavailable. */ }
-    }
-    remember(save);
+    if (!active(save) || !navigator.locks) return remember(save);
+    const key = seatKey(save);
+    const previous = read();
+    const sameSeat = isSeat(previous) && seatKey(previous) === key && previous.ticket === save.ticket;
+    let time = Math.max(Date.now(), sameSeat && Number.isSafeInteger(previous.savedAt) ? previous.savedAt! + 1 : 0);
+    let mirrored = sameSeat && previous.deviceSaved === true;
+    try {
+      const mirror = deviceRecord(key);
+      if (mirror?.save.ticket === save.ticket) {
+        mirrored = true;
+        time = Math.max(time, mirror.time + 1);
+      }
+      localStorage.setItem(key, JSON.stringify({ save, time }));
+      mirrored = true;
+    } catch { /* The current tab can still restore its latest revision. */ }
+    remember({ ...save, savedAt: time, deviceSaved: mirrored });
   }
   function forgetMatch(save: SavedSeat) {
     const sameSeat = (other: unknown) => isSeat(other) && other.room.code === save.room.code &&

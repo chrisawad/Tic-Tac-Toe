@@ -1,3 +1,6 @@
+import { RelayBudget } from './budget.js';
+
+const paused = () => failure(503, 'The backup relay is temporarily paused. Try a direct connection or try later.');
 const minute = 60_000;
 export const limits = {
   matchLifetime: 5 * minute,
@@ -23,9 +26,10 @@ export async function digest(secret) {
 
 // A single durable coordinator makes the aggregate allowance and redemption atomic across regions.
 export class TurnAdmissions {
-  constructor(ctx) {
+  constructor(ctx, env) {
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
+    this.budget = new RelayBudget(this.sql, env);
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS matches (
         id TEXT PRIMARY KEY, game TEXT NOT NULL, host_peer TEXT NOT NULL, guest_peer TEXT NOT NULL,
@@ -72,6 +76,11 @@ export class TurnAdmissions {
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    // This route is only available on the internal Durable Object binding.
+    if (path === '/refresh-budget') {
+      await this.budget.refresh(true);
+      return new Response(null, { status: this.budget.snapshot()?.bytes != null ? 204 : 503 });
+    }
     const input = await request.json();
     const ip = request.headers.get('CF-Connecting-IP');
     if (!ip) return denied();
@@ -81,6 +90,8 @@ export class TurnAdmissions {
           typeof guestCommitment !== 'string' || !/^[a-f0-9]{64}$/.test(guestCommitment)) {
         return failure(400, 'Invalid relay match.');
       }
+      await this.budget.refresh();
+      if (!this.budget.permits()) return paused();
       if (await this.storage.getAlarm() === null) await this.storage.setAlarm(Date.now() + minute);
       return this.storage.transactionSync(() => {
         const now = Date.now();
@@ -94,6 +105,7 @@ export class TurnAdmissions {
     }
 
     if (!isUUID(input.match)) return denied();
+    if (path === '/v1/credentials') await this.budget.refresh();
     let proof;
     if (path === '/v1/join') {
       if (!isUUID(input.secret)) return denied();
@@ -128,6 +140,7 @@ export class TurnAdmissions {
       if (typeof input.proofHash !== 'string') return denied();
       const [spent] = this.sql.exec('SELECT 1 FROM spent_proofs WHERE hash = ?', input.proofHash);
       if (spent) return denied();
+      if (!this.budget.permits()) return paused();
       if (!this.reserve('redeem', ip, now)) return failure(429, 'Relay credential limit reached.');
       this.sql.exec('INSERT INTO spent_proofs (hash, expires) VALUES (?, ?)', input.proofHash, match.expires);
       this.sql.exec('DELETE FROM tickets WHERE id = ?', input.ticket);

@@ -1,3 +1,4 @@
+import { RelayCanceled } from "./feedback";
 import type Peer from "peerjs";
 import type { DataConnection } from "peerjs";
 import { verifyRelayPlayer } from "./turnstile";
@@ -62,7 +63,8 @@ function nextReply(peer: Peer, target: string, game: string, commitment: string,
     function listen(ch: DataConnection) {
       const m = ch.metadata;
       if (ch.label !== label || ch.peer !== target || m?.game !== game || m?.commitment !== commitment) return;
-      if (m.phase === "denied") { done(); reject(failure()); }
+      if (m.phase === "canceled") { done(); reject(new RelayCanceled()); }
+      else if (m.phase === "denied") { done(); reject(failure()); }
       else if (m.phase === phase && typeof m.match === "string") { done(); resolve(m.match); }
     }
     peer.on("connection", listen);
@@ -91,6 +93,12 @@ export async function requestMatchRelay(peer: Peer, target: string, base: string
     ]);
     if (readyMatch !== match) throw failure();
     return { config, match };
+  } catch (error) {
+    if (error instanceof RelayCanceled && peer.open) {
+      try { sendSignalingOffer(peer, target, label, { phase: "cancel", game, purpose, commitment }); }
+      catch { /* The host also has a deadline. */ }
+    }
+    throw error;
   } finally { exchange.abort(); }
 }
 
@@ -120,7 +128,14 @@ export function receiveMatchRelay(peer: Peer, ch: DataConnection, base: string |
   pending.set(peer, active);
   active.add(ch.peer);
   const { commitment } = m;
-  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(verificationWindow)]);
+  const canceled = new AbortController();
+  const signal = AbortSignal.any([lifetime, canceled.signal, AbortSignal.timeout(verificationWindow)]);
+  function cancelOffer(other: DataConnection) {
+    const meta = other.metadata;
+    if (other.peer === ch.peer && other.label === label && meta?.phase === "cancel" &&
+        meta.game === game && meta.commitment === commitment) canceled.abort();
+  }
+  peer.on("connection", cancelOffer);
   const reply = (phase: string, match: string) => sendSignalingOffer(peer, ch.peer, label, { phase, game, commitment, match });
   void (async () => {
     if (expected && await digest(commitment + ":" + expected) !== m.proof) throw failure();
@@ -137,8 +152,13 @@ export function receiveMatchRelay(peer: Peer, ch: DataConnection, base: string |
     available.set(match, { peer: ch.peer, purpose, seat: expected, config });
     setTimeout(() => available.delete(match), verificationWindow);
     reply("ready", match);
-  })().catch(() => {
-    if (!lifetime.aborted && peer.open) { try { reply("denied", ""); } catch {} }
-  }).finally(() => active.delete(ch.peer));
+  })().catch(error => {
+    if (!lifetime.aborted && !canceled.signal.aborted && peer.open) {
+      try { reply(error instanceof RelayCanceled ? "canceled" : "denied", ""); } catch {}
+    }
+  }).finally(() => {
+    peer.off("connection", cancelOffer);
+    active.delete(ch.peer);
+  });
   return true;
 }

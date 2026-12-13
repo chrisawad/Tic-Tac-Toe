@@ -1,3 +1,5 @@
+import { RelayCanceled } from "./feedback";
+
 type WidgetOptions = {
   sitekey: string;
   action: string;
@@ -58,7 +60,7 @@ export async function verifyRelayPlayer(sitekey: string, binding: string, signal
     dialog.showModal();
     return await new Promise<string>((resolve, reject) => {
       const fail = () => reject(new Error("Player verification did not finish."));
-      dialog.addEventListener("close", fail, { signal: events.signal });
+      dialog.addEventListener("close", () => reject(new RelayCanceled()), { signal: events.signal });
       signal.addEventListener("abort", fail, { signal: events.signal });
       void loadTurnstile().then(loaded => {
         if (events.signal.aborted || signal.aborted || !dialog.open) return;

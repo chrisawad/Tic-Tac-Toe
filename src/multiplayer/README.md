@@ -1,6 +1,10 @@
 # Two-player browser multiplayer
 
-Copy the entire `src/multiplayer/` directory into your web game and import from its `index.ts`. The module uses TypeScript, browser APIs, PeerJS for signaling, and WebRTC for reliable ordered game messages. It runs in an HTTPS browser page or on localhost.
+This directory is the source of `@chrisawad/multiplayer`. Tic-Tac-Toe links it locally. Boxes pins a Git revision and the package subdirectory in its pnpm lockfile. Import from `@chrisawad/multiplayer` or a focused entry point such as `@chrisawad/multiplayer/invite`. The host application provides PeerJS and QRCode.
+
+For a release, update the package version, run both browser suites with the local package, then publish Tic-Tac-Toe first. Update the commit pin in Boxes, run `pnpm install`, commit its lockfile, and verify a frozen install. Both games must preserve their own signaling namespace, code length, app identity and storage keys.
+
+A resumed guest can opt out of relay verification. If `view.retryAvailable` is true, offer a button that calls `session.retryConnection()`. Focus and connectivity changes leave canceled verification paused.
 
 [Relay access, player verification, and usage limits](SECURITY.md)
 
