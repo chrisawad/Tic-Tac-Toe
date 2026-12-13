@@ -168,8 +168,21 @@
       </section>
     </main>
 
+    <template id="profile-template">
+      <div class="profile-heading">
+        <span class="profile-icon"></span>
+        <span><strong></strong><small></small></span>
+      </div>
+      <label>Name</label>
+      <input class="name-input" maxlength="20" autocomplete="nickname">
+      <fieldset>
+        <legend>Choose color</legend>
+        <div class="swatches"></div>
+      </fieldset>
+    </template>
+
     <dialog id="share-game-dialog" aria-labelledby="share-game-title">
-      <h2 id="share-game-title">Share Tic Tac Toe</h2>
+      <h1 id="share-game-title">Share Tic Tac Toe</h1>
       <label for="share-game-link">Game link</label>
       <input id="share-game-link" class="name-input" type="url" value="https://tictactoe.chrisawad.com/" readonly autofocus>
       <p id="share-game-status" role="status"></p>
@@ -180,10 +193,10 @@
     </dialog>
 
     <dialog id="settings-dialog" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <h1 id="settings-title">Settings</h1>
       <div class="settings-fields">
         <label for="default-variant">Default game mode</label>
-        <select id="default-variant" name="default-variant">
+        <select id="default-variant" name="default-variant" autofocus>
           <option value="standard">Standard</option>
           <option value="vanish">Vanish</option>
         </select>
@@ -198,17 +211,18 @@
 
     <dialog id="rules-dialog" aria-labelledby="rules-title">
       <span class="dialog-icon" aria-hidden="true"><i data-lucide="grid-3x3"></i></span>
-      <h2 id="rules-title">How to play</h2>
-      <p>X goes first. Take turns claiming empty squares. Line up three marks across, down, or diagonally to win.</p>
-      <p>In Standard, a full board is a draw. In Vanish, each player keeps up to three marks. On your turn, a faded mark shows which one will disappear when you play on an empty square.</p>
-      <p>On a rematch, players swap marks and the new X goes first.</p>
-      <form method="dialog"><button class="button primary" autofocus>Got it</button></form>
+      <h1 id="rules-title" tabindex="-1" autofocus>How to play</h1>
+      <p>X goes first. Take turns marking empty squares. Get three in a row across, down, or diagonally to win.</p>
+      <p><strong>Standard</strong> · A full board without a winner is a draw.</p>
+      <p><strong>Vanish</strong> · Once you have three marks, your oldest mark fades on your turn. Play on an empty square to replace it.</p>
+      <p>In a rematch, you swap marks and the new X goes first.</p>
+      <form method="dialog"><button class="button primary">Got it</button></form>
     </dialog>
 
     <dialog id="install-dialog" aria-labelledby="install-title" aria-describedby="install-benefit">
       <div class="install-heading">
         <img src="./icons/icon-192.png" width="52" height="52" alt="">
-        <h2 id="install-title" tabindex="-1" autofocus>Install Tic Tac Toe</h2>
+        <h1 id="install-title" tabindex="-1" autofocus>Install Tic Tac Toe</h1>
       </div>
       <p id="install-benefit">Keep Tic Tac Toe on your home screen and play offline after your first visit.</p>
       <div id="install-steps" hidden>
@@ -231,31 +245,31 @@
 
     <dialog id="update-dialog" aria-labelledby="update-title" aria-describedby="update-detail">
       <span class="dialog-icon" aria-hidden="true"><i data-lucide="refresh-cw"></i></span>
-      <h2 id="update-title">Game update ready</h2>
-      <p id="update-detail">Update now to reload the game with the latest version. Reloading ends an online match in progress.</p>
+      <h1 id="update-title">Game update ready</h1>
+      <p id="update-detail">Updating reloads Tic Tac Toe. If you’re in an online match, the game will try to reconnect you to your saved room.</p>
       <form method="dialog" class="dialog-actions">
         <button class="button" autofocus>Not now</button>
         <button id="update-confirm" class="button primary" type="button">Update now</button>
       </form>
     </dialog>
 
-    <dialog id="leave-dialog" aria-labelledby="leave-title">
-      <h2 id="leave-title">Leave this room?</h2>
-      <p>Your opponent will be disconnected.</p>
+    <dialog id="leave-dialog" aria-labelledby="leave-title" aria-describedby="leave-detail">
+      <h1 id="leave-title">Leave this room?</h1>
+      <p id="leave-detail">Leaving ends the match for both players. You won’t be able to resume this room.</p>
       <form method="dialog" class="dialog-actions">
         <button class="button" value="stay" autofocus>Keep playing</button>
         <button class="button primary" value="leave">Leave room</button>
       </form>
     </dialog>
 
-    <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title">
+    <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title" aria-describedby="result-detail">
       <canvas id="confetti" aria-hidden="true"></canvas>
       <div class="result-content">
         <button data-share-game class="button icon-button" type="button" aria-label="Share game" title="Share game"><i data-lucide="share-2" aria-hidden="true"></i></button>
         <div id="result-trophy" class="trophy" aria-hidden="true"><i data-lucide="trophy"></i></div>
         <div id="result-draw" class="trophy draw-icon" aria-hidden="true" hidden><i data-lucide="equal"></i></div>
         <p class="field-label result-caption">Round complete</p>
-        <h2 id="result-title"></h2>
+        <h1 id="result-title"></h1>
         <p id="result-detail"></p>
         <form method="dialog" class="dialog-actions">
           <button class="button" id="result-menu" value="menu">All modes</button>
