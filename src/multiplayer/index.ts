@@ -7,3 +7,4 @@ export { createRoomCodes, drawInviteQR, shareInvite } from './invite';
 export { createRoomPersistence, type RoomPersistence } from './persistence';
 export { createAuthoritativeMultiplayer, type AuthoritativeGame, type MatchSeat, type MatchRoom, type MatchView, type MatchSession } from './authoritative';
 export { createRoomFeedback, NoHostReply, RoomError, type RoomOperation } from './feedback';
+export { createGroupMultiplayer, type GroupRules, type GroupTypes, type GroupJoin, type GroupRequest, type GroupResponse, type GroupRole, type GroupSave } from './group';

@@ -51,7 +51,7 @@ The shared Worker accepts JSON POSTs from the configured game origins. It return
 
 The commitment is the lowercase hex SHA-256 digest of the guest's random UUID. Matches last five minutes. Each seat can obtain up to four tickets per match. A ticket expires after one minute or when its match expires, whichever comes first. Redemption consumes the ticket and reserves one issuance in a single storage transaction before calling Cloudflare. An interrupted upstream request requires a fresh ticket. Alarms remove expired records even when the service goes idle.
 
-The shared coordinator limits match creation to 6 per IP and 120 total per minute. Credential issuance is limited to 12 per IP per minute and 120 total per rolling hour across all games. The edge limiter also limits repeated attempts. These quotas bound credential issuance by anonymous pairs. Cloudflare meters the bandwidth those credentials use separately. [Cloudflare TURN pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/)
+The shared coordinator limits match creation to 8 per IP and 120 total per minute. Credential issuance is limited to 12 per IP per minute and 120 total per rolling hour across all games. This permits seven guests and a display to request separate links from a single host. With both ends on one IP, the last four credentials can require a second minute. The edge limiter also limits repeated attempts. These quotas bound credential issuance by anonymous pairs. Cloudflare meters the bandwidth those credentials use separately. [Cloudflare TURN pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/)
 
 ### Relay budget setup
 
