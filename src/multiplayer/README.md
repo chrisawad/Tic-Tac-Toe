@@ -1,19 +1,44 @@
-# Two-player browser multiplayer
+# Browser multiplayer
 
-This directory is the source of `@chrisawad/multiplayer`. Tic-Tac-Toe links it locally. Boxes pins a Git revision and the package subdirectory in its pnpm lockfile. Import from `@chrisawad/multiplayer` or a focused entry point such as `@chrisawad/multiplayer/invite`. The host application provides PeerJS and QRCode.
+This directory is the source of `@chrisawad/multiplayer`. Tic-Tac-Toe links it locally. Boxes and Doodle Dash pin the Git revision and package subdirectory in their lockfiles. Use the root import or a focused entry point such as `@chrisawad/multiplayer/group`. The host application provides PeerJS and QRCode.
 
-For a release, update the package version, run both browser suites with the local package, then publish Tic-Tac-Toe first. Update the commit pin in Boxes, run `pnpm install`, commit its lockfile, and verify a frozen install. Both games must preserve their own signaling namespace, code length, app identity and storage keys.
-
-A resumed guest can opt out of relay verification. If `view.retryAvailable` is true, offer a button that calls `session.retryConnection()`. Focus and connectivity changes leave canceled verification paused.
+For a release, update the package version and test all three games with the local package. Publish Tic-Tac-Toe first. Then pin that commit in Boxes (`pnpm install`, followed by a frozen install) and Doodle Dash (npm with subdirectory support, followed by `npm ci`). Commit each lockfile. Keep each game's signaling namespace, code length, PWA identity and storage keys.
 
 [Relay access, player verification, and usage limits](SECURITY.md)
+
+## Group games and private displays
+
+Version 1.2 adds an opt-in transport for groups of two to eight players. The two-player APIs below keep their original room formats. Define the payload types and supply a `GroupRules` adapter. [The counter test](../../tests/group.test.ts) demonstrates the hooks with a small game. [Doodle Dash](https://github.com/chrisawad/doodle-dash/blob/main/src/peer.ts) uses drawing updates, individual views, timers and a private display.
+
+```ts
+import { createGroupMultiplayer } from '@chrisawad/multiplayer/group'
+
+const openRoom = createGroupMultiplayer<MyGame>(rules)
+const connection = openRoom(
+  request,                               // GroupJoin<MyGame>
+  (event, pending) => updateUI(event, pending),
+  pause => pause ? showRetry(pause) : reconnect(),
+  () => showBackupConnectionStatus(),
+)
+```
+
+- Choose a unique, stable `namespace`. Private games use `create` and `join`. A `joinPublic` request first looks for the same site and `queueKey(settings)`, then claims a waiting slot if no room matches. Exclude player profiles and local preferences from that key. Discovery carries an opaque lookup and a room code. An invitation can add a waiting player to a public match. Public games reject direct `watch` requests.
+- The host owns the state. Player zero starts a game with the first guest. Subsequent guests wait for the next game. Only the host can send `replay`. When a queue exists the host can start early with existing settings. Changed settings require a finished game. `remove` updates the game when someone leaves. `promote` swaps a connected successor into seat zero if the first remaining player is away. On explicit host departure, only the successor receives the private state and a fresh host token. A temporarily disconnected host resumes its own game.
+- `project` creates a distinct snapshot for each authenticated seat or read-only `'tv'`. Only display-safe data belongs in `mirror` output. Browser displays use separate viewer slots. Physical casting remains an app integration. `act` receives the authenticated seat and must validate the action. Return true to sync, false to ignore or an event for active players only. Only current private room connections contribute to the shared Cast audio flag.
+- `stream` accepts frequent updates separately. Check permissions and validate the entire packet in `isStream` and `stream`. An accepted packet goes to all other clients, including viewers, and is saved within 500 ms. Reserve distinct type names for stream packets and events. Use JSON-safe app fields outside the envelope names in [group-types.ts](group-types.ts). Incoming player packets are capped at 65,536 characters and host snapshots at 2,000,000.
+- Keep a guest's own welcome token and pass it back with `resume`. Store the private host save through `save(key, value)`, deleting it for a null value. Validate private state in `restore`, projected data in `validView`, and events in `validEvent`. Never send saves to unauthenticated clients. The app controls persistent storage, expiry and cross-tab locking. `refresh()` probes a returning channel. Apply the returned pending updates after the snapshot to keep edits made during the probe. `close()` preserves recovery, while `send({ type: 'leave' })` relinquishes the seat.
+- Supply `relayUrl` for optional TURN fallback after an answered direct connection stalls. Each link has its own verification, single-use grant and configuration. Verification is serialized on a shared host. A canceled attempt stays paused until the app initiates a retry. `verifyRelay` can provide custom dialog styling. Honor its abort signal.
+
+## Two-player games
+
+A resumed guest can opt out of relay verification. If `view.retryAvailable` is true, offer a button that calls `session.retryConnection()`. Focus and connectivity changes leave canceled verification paused.
 
 ```sh
 pnpm add peerjs@1.5.5 qrcode@1.5.4
 pnpm add -D @types/qrcode
 ```
 
-## Connect a game
+### Connect a game
 
 Define a unique `namespace`, a validator for your player profile, and a parser for your game actions. Give incompatible protocol versions separate namespaces. The namespace isolates signaling IDs, room locks, and the default waiting-room storage key, even when games share a site and TURN service.
 

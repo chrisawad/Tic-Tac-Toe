@@ -155,6 +155,20 @@ it('rejects expired tickets and matches without waiting for cleanup, then frees 
   for (const table of ['matches', 'usage', 'tickets', 'spent_proofs']) expect(db.prepare('SELECT count(*) AS n FROM ' + table).get().n).toBe(0);
 });
 
+it('admits seven guests and a TV from one host while retaining the credential and ninth-link limits', async () => {
+  const rooms = await Promise.all(Array.from({ length: 8 }, () => pair()));
+  expect(new Set(rooms.map(room => room.match)).size).toBe(8);
+  expect((await post('v1/matches', rooms[0].params)).status).toBe(429);
+  const seats = rooms.flatMap(room => [room.host, room.guest]);
+  const results = await Promise.all(seats.map(async seat => mint(await ticket(seat), ip)));
+  expect(results.filter(response => response.status === 200)).toHaveLength(12);
+  const delayed = seats.filter((_, index) => results[index].status === 429);
+  expect(delayed).toHaveLength(4);
+  now += 61_000;
+  for (const seat of delayed) expect((await mint(await ticket(seat), ip)).status).toBe(200);
+  expect(upstream).toHaveBeenCalledTimes(16);
+});
+
 it('bounds tickets for each seat and match creation per address', async () => {
   const room = await pair();
   const issued = await Promise.all(Array.from({ length: limits.ticketsPerSeat + 2 }, () => post('v1/ticket', room.host)));

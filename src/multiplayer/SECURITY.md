@@ -1,12 +1,12 @@
 # Multiplayer relay security
 
-Boxes and Tic-Tac-Toe share a Cloudflare TURN relay for players whose devices cannot connect directly. Copying the public game code gives a fork the multiplayer implementation. To obtain credentials for our relay, each player still has to pass verification on an approved hostname and present a valid match ticket.
+Boxes, Tic-Tac-Toe and Doodle Dash share a Cloudflare TURN relay for players whose devices cannot connect directly. Copying the public game code gives a fork the multiplayer implementation. To obtain credentials for our relay, each player still has to pass verification on an approved hostname and present a valid match ticket.
 
 ## What players see
 
 PeerJS introduces the two browsers. They first try to exchange moves directly over WebRTC. Solo games, local games, and successful direct connections skip relay verification and use no TURN bandwidth.
 
-If the other device answers but the direct connection fails, **both players** see **Verify to connect**. Cloudflare Turnstile checks each browser for signs of automation. It can finish automatically or ask the player to tick a checkbox. Players can choose **Cancel** to stop the connection attempt. No account, email, or password is required. Moves and rematches use the established connection. A reconnect that needs fresh relay credentials triggers a new check. [Game client](relay-admission.ts) · [Verification dialog](turnstile.ts) · [Turnstile widget modes](https://developers.cloudflare.com/turnstile/concepts/widget/)
+If the other device answers but the direct connection fails, **both ends of the connection** see **Verify to connect**. Cloudflare Turnstile checks each browser for signs of automation. It can finish automatically or ask the player to tick a checkbox. Players can choose **Cancel** to stop the connection attempt. No account, email, or password is required. Moves and rematches use the established connection. A reconnect that needs fresh relay credentials triggers a new check. [Two-player client](relay-admission.ts) · [Group client](relay-client.ts) · [Verification dialog](turnstile.ts) · [Turnstile widget modes](https://developers.cloudflare.com/turnstile/concepts/widget/)
 
 ## How a player gets relay access
 
@@ -18,7 +18,7 @@ If the other device answers but the direct connection fails, **both players** se
 
 ## What a public fork can access
 
-The Worker URL and the Turnstile site key are public by design. The browser needs both. The long-lived TURN API credential and Turnstile verification secret stay in Cloudflare Worker secrets. Fork maintainers who want managed relay support should configure their own Worker URL, TURN key, and hostname-restricted Turnstile widget. Publishing changes to the shared Worker requires Cloudflare deployment access. Reading or forking either GitHub repository grants no such access. [Worker configuration and deployment](https://github.com/chrisawad/Tic-Tac-Toe#connect-cloudflare-turn)
+The Worker URL and the Turnstile site key are public by design. The browser needs both. The long-lived TURN API credential and Turnstile verification secret stay in Cloudflare Worker secrets. Fork maintainers who want managed relay support should configure their own Worker URL, TURN key, and hostname-restricted Turnstile widget. Publishing changes to the shared Worker requires Cloudflare deployment access. Reading or forking a game repository grants no such access. [Worker configuration and deployment](https://github.com/chrisawad/Tic-Tac-Toe#connect-cloudflare-turn)
 
 A copy hosted on another domain cannot obtain a token for the approved hostname just by copying the URL and site key. The current games run on `chrisawad.github.io`. The hostname check covers that host, including other paths on it. Turnstile does not authenticate a particular Git commit or identify the person playing.
 
@@ -28,15 +28,17 @@ The ticket and proof protect **issuance**. Once issued, the temporary TURN crede
 
 | Control | Shared Worker policy |
 | --- | --- |
-| Relay match creation | 6 per IP per minute, 120 total per minute |
+| Relay match creation | 8 per IP per minute, 120 total per minute |
 | Relay setup window | 5 minutes |
 | Match tickets | 4 per seat per relay match, each valid for up to 1 minute |
-| TURN credential issuance | 12 per IP per minute, 120 total per rolling hour across both games |
+| TURN credential issuance | 12 per IP per minute, 120 total per rolling hour across all games |
 | Issued TURN credential | 1 hour |
 
 ## Bandwidth monitoring
 
-The shared Worker checks aggregate Cloudflare TURN and SFU outbound bytes across the most recent 31 UTC dates every five minutes. It also refreshes on demand if the stored reading expires. At **600 GB** it writes a warning to Workers Logs. At **800 GB** it pauses new relay matches and credential issuance for both games. A failed or incomplete lookup also pauses issuance. The next successful reading below 800 GB allows new connections. Direct play stays available.
+Group rooms request one independent link for each guest or private TV that needs a relay. A host can start seven guest links and one TV link per minute from one address. Two credentials are required for each link. When all the devices share one IP, the group client can wait one minute and retry with a new ticket and verification. Canceling or closing the room stops pending requests. Direct links need no relay allowance.
+
+The shared Worker checks aggregate Cloudflare TURN and SFU outbound bytes across the most recent 31 UTC dates every five minutes. It also refreshes on demand if the stored reading expires. At **600 GB** it writes a warning to Workers Logs. At **800 GB** it pauses new relay matches and credential issuance for all games. A failed or incomplete lookup also pauses issuance. The next successful reading below 800 GB allows new connections. Direct play stays available.
 
 This requires the deployed [budget monitor](https://github.com/chrisawad/Tic-Tac-Toe/blob/main/turn-worker/budget.js), its scheduled trigger, the account ID, and a dedicated read-only Account Analytics token. See [Worker setup](https://github.com/chrisawad/Tic-Tac-Toe#connect-cloudflare-turn) for activation. Updating the web game alone does not enable monitoring.
 

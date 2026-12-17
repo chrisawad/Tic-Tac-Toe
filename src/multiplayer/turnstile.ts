@@ -4,7 +4,7 @@ type WidgetOptions = {
   sitekey: string;
   action: string;
   cData: string;
-  size: "flexible";
+  size: "flexible" | "compact";
   callback: (token: string) => void;
   "error-callback": () => void;
   "expired-callback": () => void;
@@ -17,7 +17,7 @@ type Turnstile = {
 let loading: Promise<Turnstile> | undefined;
 let verifying = false;
 
-function loadTurnstile() {
+export function loadTurnstile() {
   if (loading) return loading;
   loading = new Promise<Turnstile>((resolve, reject) => {
     const host = window as Window & { turnstile?: Turnstile; onGameRelayTurnstileReady?: () => void };

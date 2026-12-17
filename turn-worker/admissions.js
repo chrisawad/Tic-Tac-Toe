@@ -6,7 +6,8 @@ export const limits = {
   matchLifetime: 5 * minute,
   ticketLifetime: minute,
   ticketsPerSeat: 4,
-  create: { window: minute, perIP: 6, total: 120 },
+  // One host can serve seven other players and a private display in the same minute.
+  create: { window: minute, perIP: 8, total: 120 },
   redeem: { window: 60 * minute, perIP: 12, ipWindow: minute, total: 120 },
 };
 

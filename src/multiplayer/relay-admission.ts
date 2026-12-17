@@ -21,6 +21,10 @@ async function digest(value: string) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The opt-in group transport shares the v1 wire protocol and request policy.
+// The two-player sessions above keep their original admission flow.
+export { digest, digestPattern, failure, label, nextReply, post, result };
+
 async function post(base: string, path: string, body: Fields, signal: AbortSignal) {
   const url = new URL(base, location.href);
   url.pathname = url.pathname.replace(/\/$/, "") + "/v1/" + path;
