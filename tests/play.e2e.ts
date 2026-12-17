@@ -1056,7 +1056,7 @@ test('real online room carries a game and rematch between two browser contexts',
     await expect(guest.locator('#score dd')).toHaveText(['1', '0', '0']);
     expect(await playerColors(guest)).toEqual(assigned);
     await guest.getByRole('button', { name: 'Leave room' }).click();
-    await guest.getByRole('button', { name: 'Leave room', exact: true }).click();
+    await guest.getByRole('dialog').getByRole('button', { name: 'Leave room', exact: true }).click();
     await expect(page.locator('#join-error')).toContainText('Your opponent left the room.');
   } finally {
     staleSocket?.close();
