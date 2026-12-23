@@ -25,7 +25,8 @@ function renderPlayers(current: Match, options: GameOptions, active: PlayerIndex
     const name = document.createElement('strong');
     name.textContent = profile.name;
     const detail = document.createElement('small');
-    detail.textContent = options.mode === 'online' && index === options.seat ? 'You'
+    detail.textContent = options.mode === 'local' && active !== null ? (index === active ? 'To move' : 'Waiting')
+      : options.mode === 'online' && index === options.seat ? 'You'
       : options.mode === 'ai' && index === 1 ? 'Computer'
         : index === active ? 'Up next' : `Plays ${mark}`;
     label.append(name, detail);
@@ -66,7 +67,8 @@ export function createGameView(place: (cell: number) => void, retryConnection: (
     const route = element('connection-route');
     route.hidden = options.mode !== 'online';
     route.textContent = '';
-    element('game-mode').textContent = options.mode === 'ai' ? `AI Battle · ${options.difficulty}` : modeTitles[options.mode];
+    element('game').classList.toggle('local-play', options.mode === 'local');
+    element('game-title').textContent = options.mode === 'ai' ? `AI Battle · ${options.difficulty}` : modeTitles[options.mode];
   }
 
   function render(current: Match, options: GameOptions, board: readonly (Mark | null)[], result: Result | null) {
@@ -74,6 +76,7 @@ export function createGameView(place: (cell: number) => void, retryConnection: (
     const onlineView = mode === 'online' ? options.connection : undefined;
     const active = playerFor(current, turn(current));
     const winner = result?.mark ? playerFor(current, result.mark) : null;
+    element('turn-status').style.setProperty('--moving', palette[current.players[winner ?? active].color]);
     const isMyTurn = (mode === 'local' || active === (mode === 'online' ? options.seat : 0))
       && (!onlineView || (onlineView.connected && !onlineView.syncing));
     const roundCounter = element('round-counter');

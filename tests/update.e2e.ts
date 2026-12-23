@@ -28,6 +28,8 @@ test('a waiting release prompts automatically, can be deferred, and activates on
     await page.reload();
     const install = page.locator('#install-dialog');
     const dialog = page.getByRole('dialog', { name: 'Game update ready' });
+    await expect(install).toBeHidden();
+    await page.locator('#install-button').click();
     await expect(install).toBeVisible();
     await expect(dialog).toBeHidden();
     release++;

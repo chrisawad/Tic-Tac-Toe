@@ -34,8 +34,7 @@ export function setupInstall(
   let pending: NativeInstall | undefined;
   let installed = false;
   let related = false;
-  let readyToOffer = false;
-  let shownThisVisit = false;
+  let checked = false;
   let busy = false;
   let nativeFailed = false;
   const nativeAvailable = () => typeof nav.install === 'function' && !nativeFailed;
@@ -48,13 +47,12 @@ export function setupInstall(
     copyStatus.textContent = '';
     copy.open = embedded;
     dialog.showModal();
-    shownThisVisit = true;
     if (canInstall()) confirm.focus();
   }
 
   function reflect() {
     const focused = document.activeElement;
-    install.hidden = confirmed();
+    install.hidden = !checked || confirmed();
     const native = busy || canInstall();
     confirm.hidden = !native;
     confirm.setAttribute('aria-disabled', String(busy));
@@ -66,7 +64,6 @@ export function setupInstall(
     }
     if (dialog.open && native && steps.contains(focused)) confirm.focus();
     if (dialog.open && !native && focused === confirm) title.focus();
-    if (readyToOffer && !shownThisVisit && !document.hidden && !document.querySelector('dialog[open]')) openDialog();
   }
 
   let latestCheck = 0;
@@ -96,8 +93,6 @@ export function setupInstall(
   window.addEventListener('focus', () => { reflect(); void checkRelated(); });
   document.addEventListener('visibilitychange', reflect);
   display.addEventListener('change', reflect);
-  // A pending offer waits for the current dialog, including a restored round result.
-  document.addEventListener('close', () => requestAnimationFrame(reflect), true);
 
   async function requestInstall() {
     if (busy || confirmed() || !canInstall()) return;
@@ -138,18 +133,17 @@ export function setupInstall(
   let visit = 0;
   function beginVisit() {
     const current = ++visit;
-    shownThisVisit = dialog.open;
-    readyToOffer = false;
+    checked = false;
     installed = false;
     related = false;
-    function enableLaunchOffer() {
+    function finishCheck() {
       if (visit !== current) return;
-      readyToOffer = true;
+      checked = true;
       reflect();
     }
     // A pending platform lookup must not hide the guide indefinitely.
-    const deadline = window.setTimeout(enableLaunchOffer, 400);
-    void checkRelated().then(() => { clearTimeout(deadline); enableLaunchOffer(); });
+    const deadline = window.setTimeout(finishCheck, 400);
+    void checkRelated().then(() => { clearTimeout(deadline); finishCheck(); });
   }
   // Back/Forward can restore this exact document. Focus and share-sheet returns stay in the same visit.
   window.addEventListener('pageshow', event => { if (event.persisted) beginVisit(); });
