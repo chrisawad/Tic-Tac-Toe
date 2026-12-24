@@ -14,7 +14,7 @@ type SetupActions = {
 
 const descriptions = {
   ai: 'Choose your color and how tough T-3PO should play.',
-  local: 'Set up two players and take turns on this screen.',
+  local: 'Take turns on this screen.',
   online: '',
 };
 const difficultyHints = {
@@ -28,9 +28,14 @@ function profileFields(slot: 'one' | 'two', label: string, mark: Mark, profile: 
   const template = element<HTMLTemplateElement>('profile-template');
   const fields = document.importNode(template.content, true);
   const icon = fields.querySelector<HTMLElement>('.profile-icon')!;
-  icon.style.color = palette[profile.color];
+  const selected = fields.querySelector<HTMLElement>('.selected-color')!;
+  function showColor(color: Color) {
+    icon.style.color = selected.style.color = palette[color];
+    selected.textContent = color;
+  }
+  showColor(profile.color);
   icon.replaceChildren(markIcon(mark));
-  fields.querySelector('strong')!.textContent = label;
+  fields.querySelector('.profile-heading strong')!.textContent = label;
   fields.querySelector('small')!.textContent = 'Starts as ' + mark;
   const name = fields.querySelector('input')!;
   name.id = name.name = 'name-' + slot;
@@ -47,7 +52,7 @@ function profileFields(slot: 'one' | 'two', label: string, mark: Mark, profile: 
     radio.value = color;
     radio.checked = color === profile.color;
     radio.setAttribute('aria-label', color);
-    radio.addEventListener('change', () => { icon.style.color = hex; });
+    radio.addEventListener('change', () => showColor(color as Color));
     swatch.append(radio, document.createElement('span'));
     swatches.append(swatch);
   }
@@ -112,6 +117,7 @@ export function createSetup(actions: SetupActions) {
     variant.disabled = false;
     element('variant-choice').hidden = false;
     setDifficulty(loadDifficulty());
+    element('setup').classList.toggle('local-setup', mode === 'local');
     element('setup-title').textContent = modeTitles[mode];
     element('setup-description').textContent = descriptions[mode];
     element('profile-two').hidden = mode !== 'local';

@@ -52,6 +52,13 @@ async function offerNativePrompt(page: Page) {
   })));
 }
 
+async function openInstall(page: Page) {
+  const button = page.getByRole('button', { name: 'Install', exact: true });
+  await expect(button).toBeVisible();
+  await expect(page.locator('#install-dialog')).toBeHidden();
+  await button.click();
+}
+
 async function expectCompactInstall(page: Page, action = 'Install app') {
   const dialog = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
   await expect(dialog).toHaveAccessibleDescription('Keep Tic Tac Toe on your home screen and play offline after your first visit.');
@@ -61,9 +68,10 @@ async function expectCompactInstall(page: Page, action = 'Install app') {
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
 }
 
-test('Dashboard offers the same dialog once per visit, on fresh navigation, reload and in a new tab', async ({ page, context, baseURL }) => {
+test('Dashboard keeps installation on demand across fresh visits, reloads and new tabs', async ({ page, context, baseURL }) => {
   await embeddedBrowser(page, 'Android', 'unavailable');
   await openPublicLink(page, publicGameUrl + '#from=games-dashboard', baseURL!);
+  await openInstall(page);
   const guide = page.locator('#install-dialog');
   await expect(guide.locator('#install-directions')).toBeVisible();
   const description = 'Keep Tic Tac Toe on your home screen and play offline after your first visit.';
@@ -75,7 +83,7 @@ test('Dashboard offers the same dialog once per visit, on fresh navigation, relo
   ]);
   await expect(guide.locator('summary')).toHaveText('Copy the game link');
   await expect(guide.getByRole('button')).toHaveText(['Copy link', 'Not now']);
-  const automaticText = await guide.innerText();
+  const firstText = await guide.innerText();
   await expect(guide.getByLabel('Game link')).toHaveValue(publicGameUrl);
   await expect(guide.locator('#install-confirm')).toBeHidden();
   await guide.getByRole('button', { name: 'Not now' }).click();
@@ -91,16 +99,19 @@ test('Dashboard offers the same dialog once per visit, on fresh navigation, relo
   await page.locator('[data-mode="local"]').click();
   await expect(guide).toBeHidden();
   await page.getByRole('button', { name: 'Install', exact: true }).click();
-  expect(await guide.innerText()).toBe(automaticText);
+  expect(await guide.innerText()).toBe(firstText);
   await guide.getByRole('button', { name: 'Not now' }).click();
   await page.goto('./?visit=2#from=games-dashboard');
+  await openInstall(page);
   await expect(guide).toBeVisible();
   await guide.getByRole('button', { name: 'Not now' }).click();
   await page.reload();
+  await openInstall(page);
   await expect(guide.locator('#install-directions')).toBeVisible();
   const nextTab = await context.newPage();
   await embeddedBrowser(nextTab, 'Android', 'unavailable');
   await nextTab.goto('./#from=games-dashboard');
+  await openInstall(nextTab);
   await expect(nextTab.getByRole('dialog', { name: 'Install Tic Tac Toe' })).toBeVisible();
 });
 
@@ -108,6 +119,7 @@ test('an unmarked iPad webview shows Safari steps when install and update checks
   await embeddedBrowser(page, 'iPad', 'denied');
   await page.setViewportSize({ width: 568, height: 320 });
   await page.goto('./');
+  await openInstall(page);
   const directions = page.locator('#install-directions');
   await expect(directions).toBeVisible();
   await expect(directions.locator('li').first()).toBeInViewport();
@@ -120,6 +132,7 @@ test('an unmarked iPad webview shows Safari steps when install and update checks
 test('Dashboard help appears while lookups are pending and closes on game-specific confirmation', async ({ page }) => {
   await embeddedBrowser(page, 'Android', 'pending');
   await page.goto('./#from=games-dashboard');
+  await openInstall(page);
   await expect(page.locator('#install-directions')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('test-installed')));
   await expect(page.locator('#install-dialog')).toBeHidden();
@@ -129,6 +142,7 @@ test('Dashboard help appears while lookups are pending and closes on game-specif
 test('a late Dashboard native prompt switches the open dialog to compact and keeps it compact while installing', async ({ page }) => {
   await embeddedBrowser(page, 'Android', 'dashboard');
   await page.goto('./#from=games-dashboard');
+  await openInstall(page);
   await expect(page.locator('#install-directions')).toBeVisible();
   await page.getByRole('textbox', { name: 'Game link' }).focus();
   await offerNativePrompt(page);
@@ -150,6 +164,7 @@ for (const error of ['NotSupportedError', 'SecurityError']) {
   test('Dashboard native installation handles ' + error, async ({ page }) => {
     await embeddedBrowser(page, 'Android', 'unavailable', error);
     await page.goto('./#from=games-dashboard');
+    await openInstall(page);
     await expectCompactInstall(page);
     await offerNativePrompt(page);
     await page.locator('#install-confirm').click();
@@ -168,6 +183,7 @@ for (const error of ['NotSupportedError', 'SecurityError']) {
 test('canceling a Dashboard native install keeps the compact dialog available to retry', async ({ page }) => {
   await embeddedBrowser(page, 'Android', 'unavailable', 'AbortError');
   await page.goto('./#from=games-dashboard');
+  await openInstall(page);
   const dialog = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
   await dialog.getByRole('button', { name: 'Install app' }).click();
   await expect(dialog.locator('#install-status')).toHaveText('Installation canceled. You can keep playing here.');
@@ -177,7 +193,7 @@ test('canceling a Dashboard native install keeps the compact dialog available to
   await expectCompactInstall(page);
 });
 
-test('Dashboard launch with a confirmed game installation skips the automatic offer', async ({ page }) => {
+test('Dashboard launch with a confirmed game installation keeps Install hidden', async ({ page }) => {
   await embeddedBrowser(page, 'iPad', 'installed');
   await page.goto('./#from=games-dashboard');
   await page.locator('[data-mode="local"]').click();
@@ -190,6 +206,7 @@ test('Dashboard room invite offers installation and preserves the prefilled code
   await embeddedBrowser(page, 'Android', 'denied');
   await openPublicLink(page, publicGameUrl + '#from=games-dashboard&room=ABC23', baseURL!);
   await expect(page.locator('#join-code')).toHaveValue('ABC23');
+  await openInstall(page);
   const guide = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
   await guide.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('radio', { name: 'Join a friend' })).toBeChecked();
@@ -200,18 +217,18 @@ test('Dashboard room invite offers installation and preserves the prefilled code
   await expect(page.locator('#join-code')).toHaveValue('ABC23');
 });
 
-test('an invite defers installation while another dialog has priority', async ({ page }) => {
+test('an invite never queues installation behind another dialog', async ({ page }) => {
   await embeddedBrowser(page, 'Android', 'pending');
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => document.querySelector<HTMLDialogElement>('#rules-dialog')!.showModal());
   });
   await page.goto('./?room=ABC23');
   await expect(page.locator('#rules-dialog')).toBeVisible();
-  // The pending lookup outlives the launch fallback while the rules dialog has priority.
+  // A delayed lookup must leave the current dialog and invite intact.
   await expect(page.locator('#install-button')).toBeVisible();
   await expect(page.locator('#install-dialog')).toBeHidden();
   await page.getByRole('button', { name: 'Got it' }).click();
-  await page.locator('#install-dismiss').click();
+  await expect(page.locator('#install-dialog')).toBeHidden();
   await expect(page.locator('#join-code')).toHaveValue('ABC23');
   await expect(page.getByRole('button', { name: 'Join room' })).toBeVisible();
 });
@@ -232,6 +249,7 @@ for (const [platform, ua, directions] of [
       window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); event.stopImmediatePropagation(); });
     }, ua);
     await page.goto('./');
+    await openInstall(page);
     const dialog = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
     await expect(dialog.locator('#install-directions li, #install-directions p')).toHaveText([...directions]);
     await expect(dialog.getByLabel('Game link')).toBeHidden();
@@ -240,13 +258,14 @@ for (const [platform, ua, directions] of [
   });
 }
 
-test('browser Back offers installation on the restored visit', async ({ baseURL }, info) => {
+test('browser Back restores play without opening installation', async ({ baseURL }, info) => {
   test.skip(info.project.name !== 'desktop', 'This exercises a full Chromium browser with its back/forward cache enabled.');
   const browser = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
   try {
     // A worker activating in the background may evict the page before the history traversal.
     const page = await browser.newPage({ serviceWorkers: 'block' });
     await page.goto(baseURL!);
+    await openInstall(page);
     const guide = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
     await guide.getByRole('button', { name: 'Not now' }).click();
     await page.evaluate(() => window.addEventListener('pageshow', event => {
@@ -254,8 +273,9 @@ test('browser Back offers installation on the restored visit', async ({ baseURL 
     }));
     await page.goto(new URL('icons/icon-192.png', baseURL).href);
     await page.goBack({ waitUntil: 'commit' });
-    await expect(guide).toBeVisible();
+  await expect(guide).toBeHidden();
     await expect(page.locator('html')).toHaveAttribute('data-restored', 'yes');
+    await openInstall(page);
     await guide.getByRole('button', { name: 'Not now' }).click();
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.locator('[data-mode="local"]').click();
@@ -266,6 +286,7 @@ test('browser Back offers installation on the restored visit', async ({ baseURL 
 test('the preview instructions link to the clean secure game address', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
   await page.goto('./#from=games-dashboard');
+  await openInstall(page);
   const directions = page.locator('#install-directions');
   await expect(directions).toHaveText('To install from this preview, open Tic Tac Toe over HTTPS.');
   await expect(directions.getByRole('link', { name: 'Tic Tac Toe over HTTPS' })).toHaveAttribute('href', publicGameUrl);

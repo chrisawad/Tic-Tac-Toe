@@ -67,11 +67,13 @@ export function createBoard(placeMark: (cell: number) => void) {
       }
       const color = mark ? current.players[playerFor(current, mark)].color : current.players[active].color;
       cell.style.setProperty('--player', palette[color]);
-      cell.classList.toggle('last', current.moves.at(-1) === i);
+      const last = current.moves.at(-1) === i;
+      cell.classList.toggle('last', last);
       cell.classList.toggle('winning', Boolean(winningLine?.includes(i)));
       const expires = i === expiring;
       cell.classList.toggle('expiring', expires);
-      cell.setAttribute('aria-label', `Square ${i + 1}, ${mark ?? 'empty'}` + (expires ? ', vanishes on this turn' : ''));
+      cell.setAttribute('aria-label', `Square ${i + 1}, ${mark ?? 'empty'}` +
+        (last ? ', last move' : '') + (expires ? ', vanishes on this turn' : ''));
       cell.setAttribute('aria-disabled', String(occupied || Boolean(result) || !isMyTurn));
     });
     strike.hidden = !winningLine;

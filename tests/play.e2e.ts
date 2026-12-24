@@ -6,11 +6,16 @@ const square = (page: Page, index: number) => page.getByRole('button', { name: n
 const name = (page: Page, slot: 'one' | 'two') => page.locator('#name-' + slot);
 const mode = (page: Page, value: 'ai' | 'local' | 'online') => page.locator('[data-mode="' + value + '"]');
 
+async function expectPlayReady(page: Page) {
+  await expect(page.locator('#install-button')).toBeVisible();
+  await expect(page.locator('#install-dialog')).toBeHidden();
+}
+
 const dismissInstall = (page: Page) => page.getByRole('button', { name: 'Not now' }).click();
 
 async function visit(page: Page) {
   await page.goto('./');
-  await dismissInstall(page);
+  await expectPlayReady(page);
 }
 
 async function startLocal(page: Page, firstPlayer = 'Emu') {
@@ -94,7 +99,7 @@ test('game settings card and browser Back across mode creation and play', async 
 test('Back from a room invitation opens modes and Forward restores the guest code', async ({ page }) => {
   for (const [link, code] of [['./#room=ABC23', 'ABC23'], ['./?room=DEF45', 'DEF45'], ['./#room=', '']]) {
     await page.goto(link);
-    await dismissInstall(page);
+    await expectPlayReady(page);
     const destination = page.url();
     await expect(page.locator('#join-code')).toHaveValue(code);
     await page.goBack();
@@ -129,10 +134,10 @@ test('local win, winning line, celebration, rematch, and saved score', async ({ 
   await expect(page.locator('#score dd')).toHaveText(['1', '0', '0']);
   await square(page, 4).click();
   await page.reload();
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await mode(page, 'local').click();
   await page.getByRole('button', { name: 'Resume match' }).click();
-  await expect(square(page, 4)).toHaveAttribute('aria-label', 'Square 5, X');
+  await expect(square(page, 4)).toHaveAttribute('aria-label', 'Square 5, X, last move');
   await expect(page.locator('#score dd')).toHaveText(['1', '0', '0']);
   expect(exceptions).toEqual([]);
 });
@@ -186,7 +191,7 @@ test('Vanish default, per-game override, and saved local match', async ({ page }
   await preference.selectOption('vanish');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.reload();
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await mode(page, 'local').click();
   await expect(variant.locator('option')).toHaveText(['Standard', 'Vanish']);
   await expect(variant).toHaveValue('vanish');
@@ -343,7 +348,7 @@ test('T-3PO replies, sound preference persists, keyboard navigates the board', a
   await expect(sound.locator('option')).toHaveText(['On', 'Off']);
   await sound.selectOption('off');
   await page.reload();
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await settings.click();
   await expect(sound).toHaveValue('off');
   await sound.focus();
@@ -358,7 +363,7 @@ test('T-3PO replies, sound preference persists, keyboard navigates the board', a
   await page.keyboard.press('ArrowRight');
   await expect(square(page, 1)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(square(page, 1)).toHaveAttribute('aria-label', 'Square 2, X');
+  await expect(square(page, 1)).toHaveAttribute('aria-label', /^Square 2, X(, last move)?$/);
   await expect(page.getByRole('button', { name: /Square \d, O/ })).toHaveCount(1);
 });
 
@@ -394,7 +399,7 @@ test('manifest, icons, install eligibility, and offline play under the Pages sco
   await context.setOffline(true);
   await startLocal(page);
   await square(page, 0).click();
-  await expect(square(page, 0)).toHaveAttribute('aria-label', 'Square 1, X');
+  await expect(square(page, 0)).toHaveAttribute('aria-label', 'Square 1, X, last move');
   await page.getByRole('button', { name: 'All modes' }).click();
   await mode(page, 'ai').click();
   await page.getByRole('button', { name: 'Start battle' }).click();
@@ -402,7 +407,7 @@ test('manifest, icons, install eligibility, and offline play under the Pages sco
   await expect(page.getByRole('button', { name: /Square \d, O/ })).toHaveCount(1);
 });
 
-test('install popup opens on launch, calls the native prompt, and stays hidden after installation', async ({ page }) => {
+test('install popup opens on request, calls the native prompt, and stays hidden after installation', async ({ page }) => {
   await page.addInitScript(() => {
     // The browser can confirm this installation in the new document after reload.
     Object.defineProperty(navigator, 'getInstalledRelatedApps', {
@@ -424,6 +429,8 @@ test('install popup opens on launch, calls the native prompt, and stays hidden a
     });
   });
   await page.goto('./');
+  await expectPlayReady(page);
+  await page.locator('#install-button').click();
   const dialog = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
   await dialog.getByRole('button', { name: 'Install app' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-install', 'true');
@@ -459,7 +466,7 @@ test('Chromium install fallback honors a declined prompt', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
 });
 
-test('manual install instructions stay accessible from the toolbar and return on the next visit', async ({ page }) => {
+test('manual install instructions stay accessible from the toolbar and stay closed on the next visit', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'install', { value: undefined });
     Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
@@ -469,6 +476,8 @@ test('manual install instructions stay accessible from the toolbar and return on
     });
   });
   await page.goto('./');
+  await expectPlayReady(page);
+  await page.locator('#install-button').click();
   const dialog = page.getByRole('dialog', { name: 'Install Tic Tac Toe' });
   await expect(dialog).toContainText('Add to Home Screen');
   await page.keyboard.press('Escape');
@@ -482,11 +491,11 @@ test('manual install instructions stay accessible from the toolbar and return on
   await dismissInstall(page);
   await expect(page.locator('#setup-title')).toBeVisible();
   await page.reload();
-  await expect(dialog).toBeVisible();
+  await expectPlayReady(page);
 
   await page.goto('./?room=abc23');
   await expect(page.locator('#join-code')).toHaveValue('ABC23');
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await page.locator('#join-code').click();
   await expect(dialog).toBeHidden();
   await install.click();
@@ -511,6 +520,8 @@ for (const installed of [false, true]) {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('./');
     if (!installed) {
+      await expectPlayReady(page);
+      await page.locator('#install-button').click();
       await expect(page.getByRole('dialog', { name: 'Install Tic Tac Toe' })).toContainText('Open in Chrome');
       await dismissInstall(page);
     }
@@ -555,6 +566,11 @@ test('start screen and playfield fit the narrowest phone layout', async ({ page 
   await visit(page);
   const width = () => page.evaluate(() => document.documentElement.scrollWidth);
   expect(await width()).toBe(320);
+  for (const height of [568, 480]) {
+    await page.setViewportSize({ width: 320, height });
+    await expect(mode(page, 'online')).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
   await mode(page, 'local').click();
   expect(await width()).toBe(320);
   await page.getByRole('button', { name: 'Start battle' }).click();
@@ -582,6 +598,8 @@ test('start screen and playfield fit the narrowest phone layout', async ({ page 
 test('short landscape screens fit the menu, board and rematch through rotation', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 });
   await page.goto('./');
+  await expectPlayReady(page);
+  await page.locator('#install-button').click();
   await expect(page.getByRole('button', { name: 'Not now' })).toBeInViewport({ ratio: 1 });
   await dismissInstall(page);
   for (const value of ['ai', 'local', 'online'] as const) {
@@ -603,7 +621,7 @@ test('short landscape screens fit the menu, board and rematch through rotation',
   await expect(page.locator('#board')).toBeInViewport({ ratio: 1 });
   await square(page, 0).click();
   await page.setViewportSize({ width: 320, height: 568 });
-  await expect(square(page, 0)).toHaveAttribute('aria-label', 'Square 1, X');
+  await expect(square(page, 0)).toHaveAttribute('aria-label', 'Square 1, X, last move');
   await square(page, 3).click();
   await page.setViewportSize({ width: 568, height: 320 });
   for (const cell of [1, 4, 2]) await square(page, cell).click();
@@ -620,7 +638,7 @@ test('Share game opens the native sheet with the public link from setup, home, p
   }));
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('./?room=ABC23#invite');
-  await dismissInstall(page);
+  await expectPlayReady(page);
   async function checkShare(surface = page.getByRole('banner')) {
     const share = surface.getByRole('button', { name: 'Share game', exact: true });
     await expect(share).toBeInViewport({ ratio: 1 });
@@ -716,18 +734,18 @@ test('online setup keeps host and join actions distinct and routes invites to Jo
   await expect(page.locator('#join-error')).toBeEmpty();
   await expect(page.locator('#join-code')).not.toHaveAttribute('aria-invalid');
   await page.goto('./?room=ABC23');
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await expect(page.getByRole('radio', { name: 'Join a friend' })).toBeChecked();
   await expect(page.getByLabel('Room code', { exact: true })).toHaveValue('ABC23');
   await page.evaluate(() => { location.hash = 'room=DEF45'; });
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await expect(page.getByLabel('Room code', { exact: true })).toHaveValue('DEF45');
   await expect(page.locator('#install-dialog')).toBeHidden();
 });
 
 test('offline invite explains the network failure and preserves a valid code', async ({ page, context }) => {
   await page.goto('./?room=ABC23');
-  await dismissInstall(page);
+  await expectPlayReady(page);
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Join room' }).click();
   const error = page.locator('#join-error');
@@ -757,7 +775,7 @@ test('a shared waiting room survives suspension and relaunch and clears on exit'
     } });
   }, isMobile);
   await page.goto(isMobile ? './#from=tictactoe-app' : './');
-  if (!isMobile) await dismissInstall(page);
+  if (!isMobile) await expectPlayReady(page);
   await mode(page, 'online').click();
   await page.getByRole('button', { name: 'Create private room' }).click();
   await expect(page.locator('#room-qr')).toBeVisible();
@@ -780,7 +798,7 @@ test('a shared waiting room survives suspension and relaunch and clears on exit'
   const restored = isMobile ? await context.newPage() : page;
   if (isMobile) await page.close();
   await restored.goto(isMobile ? './#from=tictactoe-app' : './');
-  if (!isMobile) await dismissInstall(restored);
+  if (!isMobile) await expectPlayReady(restored);
   await expect(restored.locator('#room-status')).toContainText('Waiting for a friend');
   await expect(restored.locator('#invite-link')).toHaveValue(invite);
   await expect(restored.locator('#install-dialog')).toBeHidden();
@@ -826,7 +844,7 @@ test('an older saved room with an occupied code offers a new invite immediately'
   });
   await page.reload();
   await expect(page.locator('#join-error')).toContainText('create a new room and share its new invite');
-  await dismissInstall(page);
+  await expectPlayReady(page);
   expect(attempts).toBe(1);
   await page.getByRole('button', { name: 'Create private room' }).click();
   await expect(page.locator('#room-qr')).toBeVisible();
@@ -955,7 +973,7 @@ for (const scenario of routeCases) {
         await guest.getByRole('button', { name: 'Find public game' }).click();
       } else {
         await openPublicLink(guest, await page.locator('#invite-link').inputValue(), baseURL!);
-        await dismissInstall(guest);
+        await expectPlayReady(guest);
         await guest.getByRole('button', { name: 'Join room' }).click();
       }
       if (retryThroughRelay) await expect(guest.locator('#room-status')).toContainText('Retrying through the backup relay', { timeout: 15_000 });
@@ -1014,7 +1032,7 @@ test('real online room carries a game and rematch between two browser contexts',
   let staleSocket: WebSocket | undefined;
   try {
     await openPublicLink(guest, invite, baseURL!);
-    await dismissInstall(guest);
+    await expectPlayReady(guest);
     await expect(guest.locator('#join-code')).toHaveValue(sharedCode);
     await name(guest, 'one').fill('Guest');
     await guest.locator('#profile-one').getByRole('radio', { name: 'violet' }).check({ force: true });
@@ -1031,7 +1049,7 @@ test('real online room carries a game and rematch between two browser contexts',
     await hostTab.send('Page.setWebLifecycleState', { state: 'active' });
     await page.context().setOffline(false);
     await page.reload();
-    await dismissInstall(page);
+    await expectPlayReady(page);
     await expect(page.locator('#invite-link')).toHaveValue(invite);
     await expect(page.locator('#turn-status')).toHaveText('Your turn · X', { timeout: 24000 });
     await expect(guest.locator('#turn-status')).toHaveText('Host’s turn · X');
@@ -1062,4 +1080,21 @@ test('real online room carries a game and rematch between two browser contexts',
     staleSocket?.close();
     await guest.close();
   }
+});
+
+test('local setup names the chosen color and the turn follows the latest move', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await visit(page);
+  await mode(page, 'local').click();
+  await page.locator('#profile-one').getByRole('radio', { name: 'gold' }).check({ force: true });
+  await expect(page.locator('#profile-one .selected-color')).toHaveText('gold');
+  const start = page.getByRole('button', { name: 'Start battle' });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await start.click();
+  await expect(page.locator('#players small')).toHaveText(['To move', 'Waiting']);
+  await square(page, 0).click();
+  await expect(page.locator('#players small')).toHaveText(['Waiting', 'To move']);
+  await square(page, 3).click();
+  await expect(page.locator('.cell.last')).toHaveAccessibleName('Square 4, O, last move');
+  await expect(square(page, 0)).toHaveAccessibleName('Square 1, X');
 });
